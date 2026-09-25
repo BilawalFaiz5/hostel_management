@@ -4,10 +4,11 @@ import sqlite3
 import hashlib
 import uuid
 import shutil
+import zipfile
 import urllib.request
 from datetime import datetime
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 
 import customtkinter as ctk
 import pandas as pd
@@ -221,7 +222,7 @@ class DB:
         total = self.scalar('SELECT COUNT(*) FROM residents')
         students = self.scalar("SELECT COUNT(*) FROM residents WHERE resident_type='Student' AND status='Active'")
         employees = self.scalar("SELECT COUNT(*) FROM residents WHERE resident_type='Employee' AND status='Active'")
-        workers = self.scalar("SELECT COUNT(*) FROM residents WHERE resident_type='Worker' AND status='Active'")
+        workers = self.scalar("SELECT COUNT(*) FROM residents WHERE resident_type='Labour' AND status='Active'")
         rooms = self.scalar('SELECT COUNT(*) FROM rooms')
         beds = self.scalar('SELECT COUNT(*) FROM beds')
         occupied = self.scalar('SELECT COUNT(*) FROM beds WHERE is_occupied=1')
@@ -231,7 +232,7 @@ class DB:
         return locals()
 
     def next_resident_id(self, resident_type):
-        prefix = {'Student': 'ST', 'Employee': 'EM', 'Worker': 'WO'}.get(resident_type, 'RE')
+        prefix = {'Student': 'ST', 'Employee': 'EM', 'Labour': 'LB'}.get(resident_type, 'RE')
         year = datetime.now().year
         rows = self.query("SELECT resident_id FROM residents WHERE resident_id LIKE ?", (f'HR-{year}-{prefix}%',))
         nums = []
@@ -367,8 +368,9 @@ class LoginWindow(ctk.CTk):
         self.on_success = on_success
         self.db = DB(DB_PATH)
         self.title('Hostel Management System - Admin Login')
-        self.geometry('520x560')
-        self.resizable(False, False)
+        self.geometry('980x620')
+        self.minsize(900, 580)
+        self.resizable(True, True)
         self.configure(fg_color=COLORS['bg'])
         self.protocol('WM_DELETE_WINDOW', self.close_app)
         self.build_login()
@@ -376,9 +378,12 @@ class LoginWindow(ctk.CTk):
 
     def center_window(self):
         self.update_idletasks()
-        w, h = 520, 560
-        x = (self.winfo_screenwidth() - w) // 2
-        y = (self.winfo_screenheight() - h) // 2
+        w, h = 980, 620
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        w = min(w, sw - 80)
+        h = min(h, sh - 100)
+        x = max(20, (sw - w) // 2)
+        y = max(20, (sh - h) // 2)
         self.geometry(f'{w}x{h}+{x}+{y}')
 
     def build_login(self):
@@ -406,13 +411,12 @@ class LoginWindow(ctk.CTk):
         card_area = ctk.CTkFrame(self, fg_color=COLORS['bg'], corner_radius=0)
         card_area.grid(row=0, column=1, sticky='nsew')
         card = ctk.CTkFrame(card_area, fg_color=COLORS['panel'], border_width=1,
-                            border_color=COLORS['border'], corner_radius=22, width=430, height=500)
-        card.place(relx=0.5, rely=0.5, anchor='center')
-        card.pack_propagate(False)
+                            border_color=COLORS['border'], corner_radius=22)
+        card.place(relx=0.5, rely=0.5, anchor='center', relwidth=0.78, relheight=0.84)
 
-        ctk.CTkLabel(card, text='Welcome back', font=ctk.CTkFont(size=27, weight='bold')).pack(anchor='w', padx=42, pady=(42,4))
+        ctk.CTkLabel(card, text='Welcome back', font=ctk.CTkFont(size=27, weight='bold')).pack(anchor='w', padx=42, pady=(30,4))
         ctk.CTkLabel(card, text='Sign in to continue to the administrator dashboard',
-                     text_color=COLORS['muted'], font=ctk.CTkFont(size=12)).pack(anchor='w', padx=42, pady=(0,28))
+                     text_color=COLORS['muted'], font=ctk.CTkFont(size=12)).pack(anchor='w', padx=42, pady=(0,22))
 
         form = ctk.CTkFrame(card, fg_color='transparent')
         form.pack(fill='x', padx=42)
@@ -443,11 +447,11 @@ class LoginWindow(ctk.CTk):
         ctk.CTkButton(card, text='Sign In  →', height=48, corner_radius=10,
                       fg_color=COLORS['blue'], hover_color='#2563B5',
                       font=ctk.CTkFont(size=14, weight='bold'),
-                      command=self.login).pack(fill='x', padx=42, pady=(14,10))
+                      command=self.login).pack(fill='x', padx=42, pady=(10,8))
         ctk.CTkLabel(card, text='ADMIN ACCESS  •  OFFLINE  •  SQLITE',
                      text_color=COLORS['muted'], font=ctk.CTkFont(size=9, weight='bold')).pack(pady=(2,0))
         ctk.CTkLabel(card, text='Default username: admin', text_color=COLORS['muted'],
-                     font=ctk.CTkFont(size=10)).pack(pady=(5,22))
+                     font=ctk.CTkFont(size=10)).pack(pady=(4,14))
 
         self.bind('<Return>', lambda e: self.login())
         self.password.focus_set()
@@ -504,6 +508,7 @@ class HostelApp(ctk.CTk):
         self.nav_buttons = {}
         self.build_layout()
         self.show_dashboard()
+        self.after(900, self.auto_backup_on_start)
 
     def build_layout(self):
         self.grid_columnconfigure(0, weight=0)
@@ -533,6 +538,7 @@ class HostelApp(ctk.CTk):
             ('rooms', '▦', 'Rooms & Beds', self.show_rooms),
             ('fees', '₨', 'Fees Management', self.show_fees),
             ('reports', '▤', 'Reports & Exports', self.show_reports),
+            ('backup', '◫', 'Backup & Restore', self.show_backup),
             ('complaints', '!', 'Complaints', self.show_complaints),
         ]
         for key, icon, label, cmd in nav:
@@ -614,6 +620,7 @@ class HostelApp(ctk.CTk):
         self.action_button(left, '⇩  Import Google Forms Excel', COLORS['green'], self.show_import)
         self.action_button(left, '▦  Manage Rooms & Beds', COLORS['purple'], self.show_rooms)
         self.action_button(left, '▤  View Residents', COLORS['cyan'], self.show_residents)
+        self.action_button(left, '💾  Backup Data', COLORS['orange'], self.create_backup)
 
         right = ctk.CTkFrame(lower, fg_color=COLORS['panel'], border_width=1, border_color=COLORS['border'], corner_radius=16)
         right.pack(side='right', fill='both', expand=True, padx=(8, 0))
@@ -778,258 +785,141 @@ class HostelApp(ctk.CTk):
         load_rows()
 
     def add_resident_dialog(self):
-        """Open dialog to manually add a new resident."""
+        """Compact add-resident form designed to fit on screen without scrolling."""
         win = ctk.CTkToplevel(self)
         win.title("Add New Resident")
-        win.geometry("620x820")
-        win.minsize(580, 760)
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        ww, wh = min(820, sw - 80), min(700, sh - 100)
+        win.geometry(f"{ww}x{wh}")
+        win.minsize(700, 640)
         win.grab_set()
 
-        ctk.CTkLabel(
-            win, text="Add New Resident",
-            font=ctk.CTkFont(size=25, weight="bold")
-        ).pack(pady=(20, 3))
+        ctk.CTkLabel(win, text="Add New Resident", font=ctk.CTkFont(size=23, weight="bold")).pack(pady=(12,2))
+        ctk.CTkLabel(win, text="Resident details + optional room / bed assignment", text_color=COLORS['muted']).pack(pady=(0,8))
 
-        ctk.CTkLabel(
-            win,
-            text="Enter resident information and optional room/bed assignment.",
-            text_color=COLORS["muted"]
-        ).pack(pady=(0, 12))
-
-        form = ctk.CTkScrollableFrame(win, fg_color="transparent")
-        form.pack(fill="both", expand=True, padx=24, pady=(0, 8))
+        form = ctk.CTkFrame(win, fg_color="transparent")
+        form.pack(fill="both", expand=True, padx=24, pady=(0,8))
+        form.grid_columnconfigure(0, weight=1); form.grid_columnconfigure(1, weight=1)
 
         fields = {}
-        basic_fields = [
-            ("Full Name", "name"),
-            ("Phone", "phone"),
-            ("Email", "email"),
-            ("CNIC", "cnic"),
-            ("Department / Program", "department"),
-            ("Joining Date", "joining_date"),
-            ("Emergency Contact Name", "emergency_contact_name"),
-            ("Emergency Contact Phone", "emergency_contact_phone"),
+        basic = [
+            ("Full Name", "name", 0, 0), ("Phone", "phone", 0, 1),
+            ("Email", "email", 1, 0), ("CNIC", "cnic", 1, 1),
+            ("Department / Program", "department", 2, 0), ("Joining Date", "joining_date", 2, 1),
+            ("Emergency Contact Name", "emergency_contact_name", 3, 0), ("Emergency Contact Phone", "emergency_contact_phone", 3, 1),
         ]
-
-        for label, key in basic_fields:
-            ctk.CTkLabel(form, text=label, anchor="w").pack(
-                fill="x", pady=(7, 2)
-            )
-            entry = ctk.CTkEntry(form, height=38)
-            entry.pack(fill="x")
+        for label, key, row, col in basic:
+            box = ctk.CTkFrame(form, fg_color="transparent")
+            box.grid(row=row, column=col, sticky="ew", padx=6, pady=4)
+            ctk.CTkLabel(box, text=label, anchor="w").pack(fill="x", pady=(0,2))
+            if key == "joining_date":
+                entry = DateEntry(box, date_pattern="yyyy-mm-dd", background="#3977FF", foreground="white", borderwidth=1)
+                entry.pack(fill="x", ipady=5)
+            else:
+                if key == "department":
+                    entry = ctk.CTkComboBox(box, values=["Select Resident Type First"], height=36, state="readonly")
+                    entry.set("Select Resident Type First")
+                else:
+                    entry = ctk.CTkEntry(box, height=36)
+                    entry.pack(fill="x")
+                if key == "department":
+                    entry.pack(fill="x")
             fields[key] = entry
 
-        ctk.CTkLabel(form, text='Resident Photo', anchor='w').pack(fill='x', pady=(10, 2))
-        photo_row=ctk.CTkFrame(form, fg_color='transparent'); photo_row.pack(fill='x', pady=(0,8))
-        photo_entry=ctk.CTkEntry(photo_row, height=38, placeholder_text='Optional image path')
-        photo_entry.pack(side='left', fill='x', expand=True, padx=(0,6))
-        photo_name=ctk.CTkLabel(photo_row, text='No photo', text_color=COLORS['muted'], width=100)
-        photo_name.pack(side='right', padx=4)
-        ctk.CTkButton(photo_row, text='Browse', width=80, height=38, command=lambda: self.choose_resident_photo(photo_entry, photo_name)).pack(side='right', padx=4)
+        ctk.CTkLabel(form, text="Resident Photo", anchor="w").grid(row=4, column=0, sticky="w", padx=6, pady=(5,2))
+        photo_row = ctk.CTkFrame(form, fg_color="transparent")
+        photo_row.grid(row=5, column=0, columnspan=2, sticky="ew", padx=6, pady=(0,5))
+        photo_row.grid_columnconfigure(0, weight=1)
+        photo_entry = ctk.CTkEntry(photo_row, height=36, placeholder_text="Optional image path")
+        photo_entry.grid(row=0, column=0, sticky="ew", padx=(0,6))
+        photo_name = ctk.CTkLabel(photo_row, text="No photo", text_color=COLORS['muted'], width=100)
+        photo_name.grid(row=0, column=1, padx=4)
+        ctk.CTkButton(photo_row, text="Browse", width=80, height=36, command=lambda: self.choose_resident_photo(photo_entry, photo_name)).grid(row=0, column=2)
 
-        ctk.CTkLabel(form, text="Resident Type", anchor="w").pack(
-            fill="x", pady=(7, 2)
-        )
-        resident_type = ctk.CTkComboBox(
-            form, values=["Student", "Employee", "Worker"], height=38
-        )
-        resident_type.set("Student")
-        resident_type.pack(fill="x")
+        type_box = ctk.CTkFrame(form, fg_color="transparent"); type_box.grid(row=6,column=0,sticky="ew",padx=6,pady=4)
+        ctk.CTkLabel(type_box,text="Resident Type").pack(anchor="w")
+        resident_type = ctk.CTkComboBox(type_box, values=["Student","Employee","Labour","Other"], height=36, state="readonly"); resident_type.set("Student"); resident_type.pack(fill="x")
+        department_lists = {
+            "Student": ["Computer Science","Information Technology","Software Engineering","Electrical Engineering","Electronics Engineering","Mechanical Engineering","Civil Engineering","Architecture","Business Administration","Accounting & Finance","Commerce","Economics","English","Education","Law","Pharmacy","Nursing","Medical / MBBS","Human Resources","Marketing","Other"],
+            "Employee": ["Administration","Accounts & Finance","Human Resources","Admissions","IT / Computer Support","Security","Transport","Mess / Kitchen","Housekeeping","Maintenance","Management","Other"],
+            "Labour": ["Cleaning","Kitchen / Mess","Laundry","Maintenance","Gardening","Security Support","Loading / Shifting","General Support","Other"],
+            "Other": ["Other"]
+        }
+        custom_department = {"entry": None}
+        def refresh_department(*_):
+            typ_value = resident_type.get().strip()
+            values = department_lists.get(typ_value, ["Other"])
+            fields["department"].configure(values=values, state="readonly")
+            fields["department"].set(values[0])
+        resident_type.configure(command=refresh_department)
+        refresh_department()
 
-        ctk.CTkLabel(form, text="Status", anchor="w").pack(
-            fill="x", pady=(7, 2)
-        )
-        status = ctk.CTkComboBox(
-            form, values=["Active", "Inactive", "Suspended"], height=38
-        )
-        status.set("Active")
-        status.pack(fill="x")
+        status_box = ctk.CTkFrame(form, fg_color="transparent"); status_box.grid(row=6,column=1,sticky="ew",padx=6,pady=4)
+        ctk.CTkLabel(status_box,text="Status").pack(anchor="w")
+        status = ctk.CTkComboBox(status_box, values=["Active","Inactive","Suspended"], height=36, state="readonly"); status.set("Active"); status.pack(fill="x")
 
-        ctk.CTkLabel(
-            form, text="Room / Bed Assignment",
-            font=ctk.CTkFont(size=15, weight="bold")
-        ).pack(anchor="w", pady=(18, 6))
+        assignment = ctk.CTkFrame(form, fg_color=COLORS['panel'], corner_radius=10)
+        assignment.grid(row=7,column=0,columnspan=2,sticky="ew",padx=6,pady=(8,4))
+        for i, label in enumerate(("Block", "Room", "Available Bed")):
+            ctk.CTkLabel(assignment,text=label).grid(row=0,column=i,padx=8,pady=(8,3),sticky="w")
+            assignment.grid_columnconfigure(i,weight=1)
+        blocks=self.db.list_blocks(); block_map={}; block_values=["No assignment"]
+        for b in blocks:
+            display=f"{b['block_code']} — {b['block_name']}"; block_values.append(display); block_map[display]=b['block_code']
+        block_entry=ctk.CTkComboBox(assignment,values=block_values,height=34,state="readonly"); block_entry.set("No assignment")
+        room_entry=ctk.CTkComboBox(assignment,values=["No assignment"],height=34,state="readonly"); room_entry.set("No assignment")
+        bed_entry=ctk.CTkComboBox(assignment,values=["No assignment"],height=34,state="readonly"); bed_entry.set("No assignment")
+        for i,e in enumerate((block_entry,room_entry,bed_entry)): e.grid(row=1,column=i,padx=8,pady=(0,9),sticky="ew")
 
-        assignment_box = ctk.CTkFrame(
-            form, fg_color=COLORS["panel"], corner_radius=10
-        )
-        assignment_box.pack(fill="x")
-
-        for i, label in enumerate(("Block Code", "Room", "Bed")):
-            ctk.CTkLabel(assignment_box, text=label).grid(
-                row=0, column=i, padx=10, pady=(12, 4), sticky="w"
-            )
-
-        block_entry = ctk.CTkEntry(
-            assignment_box, height=36, placeholder_text="e.g. A"
-        )
-        room_entry = ctk.CTkEntry(
-            assignment_box, height=36, placeholder_text="e.g. 101"
-        )
-        bed_entry = ctk.CTkEntry(
-            assignment_box, height=36, placeholder_text="e.g. 1"
-        )
-
-        for i, entry in enumerate((block_entry, room_entry, bed_entry)):
-            entry.grid(
-                row=1, column=i, padx=10, pady=(0, 12), sticky="ew"
-            )
-            assignment_box.grid_columnconfigure(i, weight=1)
-
-        ctk.CTkLabel(
-            form,
-            text=(
-                "Room assignment is optional. If you want to assign a room, "
-                "enter Block Code + Room + Bed together."
-            ),
-            text_color=COLORS["muted"],
-            wraplength=520,
-            justify="left"
-        ).pack(anchor="w", pady=(5, 10))
+        def load_beds(*_):
+            code=block_map.get(block_entry.get().strip()); room=room_entry.get().strip()
+            if not code or room in ("No assignment","No rooms available"):
+                bed_entry.configure(values=["No assignment"]); bed_entry.set("No assignment"); return
+            rows=self.db.query("SELECT be.bed_number FROM beds be JOIN rooms r ON r.id=be.room_id JOIN hostel_blocks b ON b.id=r.block_id WHERE b.block_code=? AND r.room_number=? AND be.is_occupied=0 ORDER BY CAST(be.bed_number AS INTEGER), be.bed_number",(code,room))
+            vals=[str(r['bed_number']) for r in rows] or ["No beds available"]
+            bed_entry.configure(values=vals); bed_entry.set(vals[0])
+        def load_rooms(*_):
+            code=block_map.get(block_entry.get().strip())
+            if not code:
+                room_entry.configure(values=["No assignment"]); room_entry.set("No assignment"); load_beds(); return
+            rows=self.db.query("SELECT r.room_number FROM rooms r JOIN hostel_blocks b ON b.id=r.block_id WHERE b.block_code=? ORDER BY r.room_number",(code,))
+            vals=[str(r['room_number']) for r in rows] or ["No rooms available"]
+            room_entry.configure(values=vals); room_entry.set(vals[0]); load_beds()
+        block_entry.configure(command=load_rooms); room_entry.configure(command=load_beds)
 
         def save_resident():
-            data = {
-                key: entry.get().strip()
-                for key, entry in fields.items()
-            }
-            data["resident_type"] = resident_type.get().strip()
-            data["status"] = status.get().strip()
-            data["photo_path"] = self._copy_photo_to_storage(photo_entry.get().strip()) if photo_entry.get().strip() else None
-
-            if not data["name"]:
-                messagebox.showerror(
-                    "Required Field", "Full Name is required.", parent=win
-                )
-                return
-
-            if not data["phone"]:
-                messagebox.showerror(
-                    "Required Field", "Phone number is required.", parent=win
-                )
-                return
-
-            if data["resident_type"] not in ("Student", "Employee", "Worker"):
-                messagebox.showerror(
-                    "Invalid Resident Type",
-                    "Please select Student, Employee or Worker.",
-                    parent=win
-                )
-                return
-
-            if data["joining_date"]:
-                try:
-                    data["joining_date"] = pd.to_datetime(
-                        data["joining_date"]
-                    ).isoformat()
-                except Exception:
-                    messagebox.showerror(
-                        "Invalid Date",
-                        "Joining Date is invalid. Example: 2026-09-26",
-                        parent=win
-                    )
-                    return
-            else:
-                data["joining_date"] = datetime.now().isoformat()
-
-            block = block_entry.get().strip()
-            room = room_entry.get().strip()
-            bed = bed_entry.get().strip()
-
-            if any((block, room, bed)) and not all((block, room, bed)):
-                messagebox.showerror(
-                    "Room Assignment",
-                    "Enter Block Code, Room and Bed together.",
-                    parent=win
-                )
-                return
-
+            data={k:e.get().strip() for k,e in fields.items() if k!="joining_date"}
+            data["joining_date"]=fields["joining_date"].get_date().strftime("%Y-%m-%d")
+            data["resident_type"]=resident_type.get().strip(); data["status"]=status.get().strip()
+            if data.get("department") == "Other" or data["resident_type"] == "Other":
+                custom = simpledialog.askstring("Custom Department", "Enter Department / Work Area:", parent=win, initialvalue="" if data.get("department") == "Other" else data.get("department", ""))
+                if custom is None or not custom.strip():
+                    messagebox.showerror("Required Field", "Please enter a custom department / work area.", parent=win); return
+                data["department"] = custom.strip()
+            data["photo_path"]=self._copy_photo_to_storage(photo_entry.get().strip()) if photo_entry.get().strip() else None
+            if not data["name"] or not data["phone"]:
+                messagebox.showerror("Required Field","Full Name and Phone are required.",parent=win); return
             try:
-                if data["email"]:
-                    duplicate = self.db.scalar(
-                        "SELECT COUNT(*) FROM residents WHERE email=?",
-                        (data["email"],)
-                    )
-                    if duplicate:
-                        messagebox.showerror(
-                            "Duplicate Email",
-                            "This email is already registered.",
-                            parent=win
-                        )
-                        return
-
-                if data["cnic"]:
-                    duplicate = self.db.scalar(
-                        "SELECT COUNT(*) FROM residents WHERE cnic=?",
-                        (data["cnic"],)
-                    )
-                    if duplicate:
-                        messagebox.showerror(
-                            "Duplicate CNIC",
-                            "This CNIC is already registered.",
-                            parent=win
-                        )
-                        return
-
-                resident_db_id, resident_id = self.db.add_resident(data)
-
-                if all((block, room, bed)):
-                    ok, message = self.db.assign(
-                        resident_db_id, room, bed, block
-                    )
+                if data["email"] and self.db.scalar("SELECT COUNT(*) FROM residents WHERE email=?",(data["email"],)):
+                    messagebox.showerror("Duplicate Email","This email is already registered.",parent=win); return
+                if data["cnic"] and self.db.scalar("SELECT COUNT(*) FROM residents WHERE cnic=?",(data["cnic"],)):
+                    messagebox.showerror("Duplicate CNIC","This CNIC is already registered.",parent=win); return
+                resident_db_id,resident_id=self.db.add_resident(data)
+                code=block_map.get(block_entry.get().strip()); room=room_entry.get().strip(); bed=bed_entry.get().strip()
+                if code and room not in ("No assignment","No rooms available") and bed not in ("No assignment","No beds available"):
+                    ok,msg=self.db.assign(resident_db_id,room,bed,code)
                     if not ok:
-                        self.db.conn.execute(
-                            "DELETE FROM residents WHERE id=?",
-                            (resident_db_id,)
-                        )
-                        self.db.conn.commit()
-                        messagebox.showerror(
-                            "Resident Not Added",
-                            f"Room/bed assignment failed.\n\nReason: {message}",
-                            parent=win
-                        )
-                        return
-
-                messagebox.showinfo(
-                    "Resident Added",
-                    f"Resident added successfully.\n\nResident ID: {resident_id}",
-                    parent=win
-                )
+                        self.db.conn.execute("DELETE FROM residents WHERE id=?",(resident_db_id,)); self.db.conn.commit()
+                        messagebox.showerror("Resident Not Added",f"Room/bed assignment failed.\n\nReason: {msg}",parent=win); return
+                messagebox.showinfo("Resident Added",f"Resident added successfully.\n\nResident ID: {resident_id}",parent=win)
                 win.destroy()
-
-                if getattr(self, "page_key", None) == "residents":
-                    self.show_residents()
-                elif getattr(self, "page_key", None) == "dashboard":
-                    self.show_dashboard()
-
-            except sqlite3.IntegrityError as e:
-                messagebox.showerror(
-                    "Database Error", str(e), parent=win
-                )
+                if hasattr(self,'show_residents'): self.show_residents()
             except Exception as e:
-                messagebox.showerror(
-                    "Add Resident Failed", str(e), parent=win
-                )
+                messagebox.showerror("Save Failed",str(e),parent=win)
 
-        buttons = ctk.CTkFrame(win, fg_color="transparent")
-        buttons.pack(fill="x", padx=24, pady=(4, 20))
-
-        ctk.CTkButton(
-            buttons,
-            text="Cancel",
-            height=44,
-            fg_color=COLORS["panel2"],
-            hover_color=COLORS["border"],
-            command=win.destroy
-        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
-
-        ctk.CTkButton(
-            buttons,
-            text="＋  Add Resident",
-            height=44,
-            fg_color=COLORS["blue"],
-            hover_color="#2F63D6",
-            command=save_resident
-        ).pack(side="left", fill="x", expand=True, padx=(6, 0))
+        ctk.CTkButton(win,text="Save Resident",height=42,fg_color=COLORS['green'],command=save_resident).pack(fill="x",padx=30,pady=(4,14))
+        win.bind("<Return>", lambda _e: save_resident())
+        win.after(100, lambda: fields['name'].focus_set())
 
     def edit_resident_dialog(self, resident_id, on_saved=None):
         row = self.db.query('SELECT * FROM residents WHERE id=?', (resident_id,))
@@ -1053,12 +943,18 @@ class HostelApp(ctk.CTk):
         fields = {}
         for label, key in [('Full Name','name'),('Phone','phone'),('Email','email'),('CNIC','cnic'),('Department / Program','department'),('Joining Date','joining_date'),('Emergency Contact Name','emergency_contact_name'),('Emergency Contact Phone','emergency_contact_phone')]:
             ctk.CTkLabel(form, text=label, anchor='w').pack(fill='x', pady=(7,2))
-            e = ctk.CTkEntry(form, height=38)
+            if key == 'department':
+                e = ctk.CTkComboBox(form, values=["Other"], height=38, state='readonly')
+            else:
+                e = ctk.CTkEntry(form, height=38)
             e.pack(fill='x')
             value = resident[key] or ''
             if key == 'joining_date' and value:
                 value = str(value).split('T')[0]
-            e.insert(0, value)
+            if key == 'department':
+                e.set(value if value else 'Other')
+            else:
+                e.insert(0, value)
             fields[key] = e
 
         ctk.CTkLabel(form, text='Resident Photo', anchor='w').pack(fill='x', pady=(10,2))
@@ -1072,8 +968,21 @@ class HostelApp(ctk.CTk):
         ctk.CTkButton(photo_row, text='Browse', width=80, height=38, command=lambda: self.choose_resident_photo(photo_entry, photo_name)).pack(side='right', padx=4)
 
         ctk.CTkLabel(form, text='Resident Type', anchor='w').pack(fill='x', pady=(7,2))
-        typ = ctk.CTkComboBox(form, values=['Student','Employee','Worker'], height=38)
+        typ = ctk.CTkComboBox(form, values=['Student','Employee','Labour','Other'], height=38, state='readonly')
         typ.set(resident['resident_type'] or 'Student'); typ.pack(fill='x')
+        edit_department_lists = {
+            'Student': ["Computer Science","Information Technology","Software Engineering","Electrical Engineering","Electronics Engineering","Mechanical Engineering","Civil Engineering","Architecture","Business Administration","Accounting & Finance","Commerce","Economics","English","Education","Law","Pharmacy","Nursing","Medical / MBBS","Human Resources","Marketing","Other"],
+            'Employee': ["Administration","Accounts & Finance","Human Resources","Admissions","IT / Computer Support","Security","Transport","Mess / Kitchen","Housekeeping","Maintenance","Management","Other"],
+            'Labour': ["Cleaning","Kitchen / Mess","Laundry","Maintenance","Gardening","Security Support","Loading / Shifting","General Support","Other"],
+            'Other': ["Other"]
+        }
+        def refresh_edit_department(*_):
+            vals = edit_department_lists.get(typ.get().strip(), ['Other'])
+            fields['department'].configure(values=vals, state='readonly')
+            current = (resident['department'] or '').strip()
+            fields['department'].set(current if current in vals else 'Other')
+        typ.configure(command=refresh_edit_department)
+        refresh_edit_department()
 
         ctk.CTkLabel(form, text='Status', anchor='w').pack(fill='x', pady=(7,2))
         status = ctk.CTkComboBox(form, values=['Active','Inactive','Suspended'], height=38)
@@ -1102,6 +1011,11 @@ class HostelApp(ctk.CTk):
             data = {k:v.get().strip() for k,v in fields.items()}
             data['resident_type'] = typ.get()
             data['status'] = status.get()
+            if data.get('department') == 'Other' or data['resident_type'] == 'Other':
+                custom = simpledialog.askstring('Custom Department', 'Enter Department / Work Area:', parent=win, initialvalue='' if data.get('department') == 'Other' else data.get('department',''))
+                if custom is None or not custom.strip():
+                    messagebox.showerror('Required', 'Please enter a custom department / work area.', parent=win); return
+                data['department'] = custom.strip()
             if photo_entry.get().strip() != (resident['photo_path'] or ''):
                 data['photo_path'] = self._copy_photo_to_storage(photo_entry.get().strip()) if photo_entry.get().strip() else None
             else:
@@ -1192,7 +1106,7 @@ class HostelApp(ctk.CTk):
                     return str(v).strip()
                 name, phone = val('name'), val('phone')
                 raw_type = val('resident_type').lower()
-                typ = {'student':'Student','employee':'Employee','worker':'Worker'}.get(raw_type, raw_type.title())
+                typ = {'student':'Student','employee':'Employee','worker':'Labour','labour':'Labour','labor':'Labour'}.get(raw_type, raw_type.title())
                 if not name or not phone or typ not in ('Student','Employee','Worker'):
                     errors.append(f'Row {row_no}: invalid name/phone/type'); continue
                 email, cnic = val('email') or None, val('cnic') or None
@@ -1506,7 +1420,7 @@ class HostelApp(ctk.CTk):
                 self.db.add_fee(rmap[rv.get()],ft.get().strip(),a,due.get().strip(),status,pamt,pd.get().strip(),month.get().strip(),notes.get().strip())
                 win.destroy(); self.show_fees(); messagebox.showinfo('Fee Added','Fee record added successfully.',parent=self)
             except Exception as e: messagebox.showerror('Save Failed',str(e),parent=win)
-        buttons=ctk.CTkFrame(win,fg_color='transparent'); buttons.pack(fill='x',padx=22,pady=(0,18))
+        buttons=ctk.CTkFrame(win,fg_color='transparent'); buttons.pack(fill='x',padx=22,pady=(0,14))
         ctk.CTkButton(buttons,text='Cancel',height=44,fg_color=COLORS['panel2'],command=win.destroy).pack(side='left',fill='x',expand=True,padx=(0,6))
         ctk.CTkButton(buttons,text='✓  Save Fee Record',height=44,fg_color=COLORS['green'],hover_color='#13A982',command=save).pack(side='left',fill='x',expand=True,padx=(6,0))
 
@@ -1564,7 +1478,7 @@ class HostelApp(ctk.CTk):
             try:
                 self.db.execute("UPDATE fees SET resident_id=?,fee_type=?,amount=?,due_date=?,payment_status=?,paid_amount=?,payment_date=?,billing_month=?,notes=? WHERE id=?",(rmap[rv.get()],ft.get().strip(),a,due.get().strip(),status,pamt,pd.get().strip(),month.get().strip(),notes.get().strip(),fee_id)); win.destroy(); self.show_fees(); messagebox.showinfo('Updated','Fee record updated successfully.',parent=self)
             except Exception as e: messagebox.showerror('Update Failed',str(e),parent=win)
-        buttons=ctk.CTkFrame(win,fg_color='transparent'); buttons.pack(fill='x',padx=22,pady=(0,18)); ctk.CTkButton(buttons,text='Cancel',height=44,fg_color=COLORS['panel2'],command=win.destroy).pack(side='left',fill='x',expand=True,padx=(0,6)); ctk.CTkButton(buttons,text='✓  Save Changes',height=44,fg_color=COLORS['blue'],command=save_edit).pack(side='left',fill='x',expand=True,padx=(6,0))
+        buttons=ctk.CTkFrame(win,fg_color='transparent'); buttons.pack(fill='x',padx=22,pady=(0,14)); ctk.CTkButton(buttons,text='Cancel',height=44,fg_color=COLORS['panel2'],command=win.destroy).pack(side='left',fill='x',expand=True,padx=(0,6)); ctk.CTkButton(buttons,text='✓  Save Changes',height=44,fg_color=COLORS['blue'],command=save_edit).pack(side='left',fill='x',expand=True,padx=(6,0))
 
     def show_reports(self):
         self.page_key='reports'; self.clear_content('Reports & Exports')
@@ -1582,6 +1496,276 @@ class HostelApp(ctk.CTk):
             ctk.CTkLabel(card,text=title,font=ctk.CTkFont(size=18,weight='bold')).pack(anchor='w',padx=20,pady=(16,4))
             ctk.CTkLabel(card,text=desc,text_color=COLORS['muted'],wraplength=900,justify='left').pack(anchor='w',padx=20,pady=(0,12))
             ctk.CTkButton(card,text='Generate',width=130,height=40,fg_color=color,command=cmd).pack(anchor='e',padx=20,pady=(0,16))
+
+    def backup_folder(self):
+        """Return a safe user-data backup folder outside the application folder."""
+        documents = os.path.join(os.path.expanduser('~'), 'Documents')
+        folder = os.path.join(documents, 'HostelManagement_Backups')
+        os.makedirs(folder, exist_ok=True)
+        return folder
+
+    def create_backup(self, silent=False):
+        """Create a complete ZIP backup of the SQLite database and resident photos."""
+        try:
+            self.db.conn.commit()
+            folder = self.backup_folder()
+            # Keep ONE backup file and overwrite it on every backup.
+            backup_path = os.path.join(folder, 'HostelManagement_Backup.zip')
+
+            # SQLite's online backup API makes a consistent copy while the app is running.
+            temp_db = os.path.join(folder, f'.hostel_backup_{uuid.uuid4().hex}.db')
+            source_conn = sqlite3.connect(DB_PATH)
+            target_conn = sqlite3.connect(temp_db)
+            try:
+                source_conn.backup(target_conn)
+            finally:
+                target_conn.close()
+                source_conn.close()
+
+            with zipfile.ZipFile(backup_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+                zf.write(temp_db, arcname='hostel_management.db')
+                photos_dir = os.path.join(BASE_DIR, 'resident_photos')
+                if os.path.isdir(photos_dir):
+                    for root, _dirs, files in os.walk(photos_dir):
+                        for name in files:
+                            full = os.path.join(root, name)
+                            arcname = os.path.relpath(full, BASE_DIR)
+                            zf.write(full, arcname=arcname)
+            try:
+                os.remove(temp_db)
+            except OSError:
+                pass
+
+            if hasattr(self, 'backup_status_label'):
+                self.backup_status_label.configure(
+                    text=f'Last backup: {datetime.now():%d %b %Y, %I:%M %p}',
+                    text_color=COLORS['green']
+                )
+            if not silent:
+                messagebox.showinfo(
+                    'Backup Complete',
+                    f'Your complete hostel backup was created successfully.\n\n{backup_path}',
+                    parent=self
+                )
+            return backup_path
+        except Exception as e:
+            if not silent:
+                messagebox.showerror('Backup Failed', str(e), parent=self)
+            return None
+
+    def list_backup_files(self):
+        # We keep a single rolling backup file.
+        folder = self.backup_folder()
+        backup_path = os.path.join(folder, 'HostelManagement_Backup.zip')
+        return [backup_path] if os.path.isfile(backup_path) else []
+
+    def auto_backup_on_start(self):
+        """Make one automatic backup per calendar day."""
+        try:
+            folder = self.backup_folder()
+            backup_path = os.path.join(folder, 'HostelManagement_Backup.zip')
+            if not os.path.isfile(backup_path):
+                self.create_backup(silent=True)
+            else:
+                modified = datetime.fromtimestamp(os.path.getmtime(backup_path)).date()
+                if modified != datetime.now().date():
+                    self.create_backup(silent=True)
+        except Exception:
+            # Automatic backup must never prevent the application from opening.
+            pass
+
+    def restore_backup(self, backup_path):
+        if not backup_path or not os.path.isfile(backup_path):
+            return
+
+        if not messagebox.askyesno(
+            'Restore Backup',
+            'Restore this backup?\n\nCurrent database data will be replaced by the selected backup.',
+            parent=self
+        ):
+            return
+
+        try:
+            with zipfile.ZipFile(backup_path, 'r') as zf:
+                names = zf.namelist()
+                if 'hostel_management.db' not in names:
+                    raise ValueError('This backup does not contain a valid hostel_management.db file.')
+
+                # Extract to a temporary location first.
+                temp_dir = os.path.join(self.backup_folder(), f'.restore_{uuid.uuid4().hex}')
+                os.makedirs(temp_dir, exist_ok=True)
+                try:
+                    db_member = zf.getinfo('hostel_management.db')
+                    db_temp = os.path.join(temp_dir, 'hostel_management.db')
+                    with zf.open(db_member) as src, open(db_temp, 'wb') as dst:
+                        shutil.copyfileobj(src, dst)
+
+                    # Close the live connection before replacing the database file.
+                    self.db.close()
+                    shutil.copy2(db_temp, DB_PATH)
+
+                    # Restore resident photos. Remove old local photos first so the
+                    # restored state exactly matches the backup.
+                    photo_members = [n for n in names if n.startswith('resident_photos/') and not n.endswith('/')]
+                    photos_dir = os.path.join(BASE_DIR, 'resident_photos')
+                    if os.path.isdir(photos_dir):
+                        shutil.rmtree(photos_dir, ignore_errors=True)
+                    os.makedirs(photos_dir, exist_ok=True)
+                    for member in photo_members:
+                        target = os.path.join(BASE_DIR, member)
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        with zf.open(member) as src, open(target, 'wb') as dst:
+                            shutil.copyfileobj(src, dst)
+
+                    # Re-open the restored database.
+                    self.db = DB(DB_PATH)
+                finally:
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+
+            messagebox.showinfo(
+                'Restore Complete',
+                'Backup restored successfully.\n\nThe dashboard will now refresh.',
+                parent=self
+            )
+            self.show_dashboard()
+        except Exception as e:
+            try:
+                if getattr(self, 'db', None):
+                    self.db.close()
+                self.db = DB(DB_PATH)
+            except Exception:
+                pass
+            messagebox.showerror('Restore Failed', str(e), parent=self)
+
+    def show_backup(self):
+        self.page_key = 'backup'
+        self.clear_content('Backup & Restore')
+
+        hero = ctk.CTkFrame(
+            self.content, fg_color=COLORS['panel'],
+            border_width=1, border_color=COLORS['border'], corner_radius=18
+        )
+        hero.pack(fill='x', pady=(0, 14))
+        ctk.CTkLabel(
+            hero, text='Protect Your Hostel Data',
+            font=ctk.CTkFont(size=25, weight='bold')
+        ).pack(anchor='w', padx=24, pady=(20, 4))
+        ctk.CTkLabel(
+            hero,
+            text='Create safe offline backups of your database and resident photos. Backups are stored separately from the live application data.',
+            text_color=COLORS['muted'], wraplength=1000, justify='left'
+        ).pack(anchor='w', padx=24, pady=(0, 18))
+
+        cards = ctk.CTkFrame(self.content, fg_color='transparent')
+        cards.pack(fill='x', pady=(0, 14))
+        for i in range(3):
+            cards.grid_columnconfigure(i, weight=1)
+
+        total = len(self.list_backup_files())
+        self.stat_card(cards, 'Backup Files', total, 'Stored on this computer', COLORS['blue']).grid(
+            row=0, column=0, padx=5, sticky='ew'
+        )
+        self.stat_card(cards, 'Automatic', 'DAILY', 'One backup per day on app start', COLORS['green']).grid(
+            row=0, column=1, padx=5, sticky='ew'
+        )
+        self.stat_card(cards, 'Retention', '20', 'Latest backups are kept', COLORS['orange']).grid(
+            row=0, column=2, padx=5, sticky='ew'
+        )
+
+        actions = ctk.CTkFrame(
+            self.content, fg_color=COLORS['panel'],
+            border_width=1, border_color=COLORS['border'], corner_radius=16
+        )
+        actions.pack(fill='x', pady=(0, 14))
+        ctk.CTkLabel(
+            actions, text='Backup Actions',
+            font=ctk.CTkFont(size=18, weight='bold')
+        ).pack(anchor='w', padx=20, pady=(18, 12))
+
+        btns = ctk.CTkFrame(actions, fg_color='transparent')
+        btns.pack(fill='x', padx=20, pady=(0, 8))
+        ctk.CTkButton(
+            btns, text='💾  Backup Now', height=46, width=180,
+            fg_color=COLORS['blue'], command=self.create_backup
+        ).pack(side='left', padx=(0, 8))
+        ctk.CTkButton(
+            btns, text='📂  Open Backup Folder', height=46, width=190,
+            fg_color=COLORS['panel2'], hover_color=COLORS['border'],
+            command=lambda: self.open_backup_folder()
+        ).pack(side='left', padx=8)
+
+        self.backup_status_label = ctk.CTkLabel(
+            actions, text='Backups include SQLite data + resident photos.',
+            text_color=COLORS['muted']
+        )
+        self.backup_status_label.pack(anchor='w', padx=20, pady=(0, 18))
+
+        box = ctk.CTkFrame(
+            self.content, fg_color=COLORS['panel'],
+            border_width=1, border_color=COLORS['border'], corner_radius=16
+        )
+        box.pack(fill='both', expand=True)
+        ctk.CTkLabel(
+            box, text='Backup History',
+            font=ctk.CTkFont(size=18, weight='bold')
+        ).pack(anchor='w', padx=20, pady=(18, 10))
+
+        tree_frame = ctk.CTkFrame(box, fg_color='transparent')
+        tree_frame.pack(fill='both', expand=True, padx=16, pady=(0, 10))
+        tree = ttk.Treeview(tree_frame, columns=('file', 'date', 'size'), show='headings', height=10)
+        tree.heading('file', text='Backup File')
+        tree.heading('date', text='Created')
+        tree.heading('size', text='Size')
+        tree.column('file', width=430, anchor='w')
+        tree.column('date', width=190, anchor='w')
+        tree.column('size', width=110, anchor='e')
+        tree.pack(fill='both', expand=True)
+
+        def load_backups():
+            tree.delete(*tree.get_children())
+            for path in self.list_backup_files():
+                size_mb = os.path.getsize(path) / (1024 * 1024)
+                created = datetime.fromtimestamp(os.path.getmtime(path)).strftime('%d %b %Y, %I:%M %p')
+                tree.insert('', 'end', iid=path, values=(os.path.basename(path), created, f'{size_mb:.2f} MB'))
+
+        def restore_selected():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showwarning('Select Backup', 'Please select a backup first.', parent=self)
+                return
+            self.restore_backup(sel[0])
+
+        footer = ctk.CTkFrame(box, fg_color='transparent')
+        footer.pack(fill='x', padx=16, pady=(0, 16))
+        ctk.CTkButton(
+            footer, text='♻  Restore Selected', width=170, height=40,
+            fg_color=COLORS['orange'], hover_color='#D88900',
+            command=restore_selected
+        ).pack(side='left')
+        ctk.CTkButton(
+            footer, text='↻  Refresh', width=110, height=40,
+            fg_color=COLORS['panel2'], hover_color=COLORS['border'],
+            command=load_backups
+        ).pack(side='right')
+        ctk.CTkLabel(
+            footer, text='Folder: Documents / HostelManagement_Backups',
+            text_color=COLORS['muted']
+        ).pack(side='right', padx=12)
+
+        tree.bind('<Double-1>', lambda _e: restore_selected())
+        load_backups()
+
+    def open_backup_folder(self):
+        folder = self.backup_folder()
+        try:
+            if os.name == 'nt':
+                os.startfile(folder)
+            elif os.name == 'darwin':
+                os.system(f'open "{folder}"')
+            else:
+                os.system(f'xdg-open "{folder}"')
+        except Exception as e:
+            messagebox.showerror('Open Folder Failed', str(e), parent=self)
 
     def show_complaints(self):
         self.page_key='complaints'; self.clear_content('Complaints')
