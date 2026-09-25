@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+
+{% block title %}Import Residents - {{ app_name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .import-hero {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: #fff;
+        padding: 2rem;
+        border-radius: 14px;
+        margin-bottom: 1.5rem;
+    }
+    .import-hero h1 { color: #fff; margin-bottom: .5rem; }
+    .import-grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 1.5rem; }
+    .upload-box {
+        border: 2px dashed #c8cde8;
+        border-radius: 12px;
+        padding: 2rem;
+        text-align: center;
+        background: #fafbff;
+    }
+    .upload-box input[type=file] {
+        width: 100%;
+        padding: 1rem;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        background: #fff;
+        margin: 1rem 0;
+    }
+    .info-card { background: #f8f9ff; border-radius: 12px; padding: 1.25rem; }
+    .info-card h3 { font-size: 1.05rem; }
+    .columns { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .chip { background: #eef0ff; padding: .4rem .65rem; border-radius: 999px; font-size: .82rem; }
+    .required { border-left: 4px solid #28a745; padding-left: 1rem; }
+    @media (max-width: 850px) { .import-grid { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <div class="import-hero">
+        <h1>📥 Bulk Resident Import</h1>
+        <p>Excel/CSV file upload karein. System har row ko automatically resident record mein convert karega, IDs/Card IDs generate karega aur optional room/bed assignment bhi process karega.</p>
+    </div>
+
+    <div class="import-grid">
+        <div class="card">
+            <h2>Upload Data File</h2>
+            <p class="required"><strong>Required columns:</strong> name, phone, resident_type</p>
+            <form method="POST" enctype="multipart/form-data">
+                <div class="upload-box">
+                    <div style="font-size:3rem;">📊</div>
+                    <h3>Choose Excel or CSV File</h3>
+                    <p>Supported: .xlsx, .xls, .csv</p>
+                    <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
+                    <button type="submit" class="btn btn-primary">🚀 Import Residents</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="info-card">
+            <h3>1. Download Template</h3>
+            <p>Ready-made Excel format use karein taake columns correctly map hon.</p>
+            <a href="{{ url_for('residents.download_import_template') }}" class="btn btn-success">⬇ Download Excel Template</a>
+
+            <h3 style="margin-top:1.5rem;">2. Supported Columns</h3>
+            <div class="columns">
+                <span class="chip">name *</span>
+                <span class="chip">email</span>
+                <span class="chip">phone *</span>
+                <span class="chip">cnic</span>
+                <span class="chip">resident_type *</span>
+                <span class="chip">department</span>
+                <span class="chip">status</span>
+                <span class="chip">joining_date</span>
+                <span class="chip">emergency_contact_name</span>
+                <span class="chip">emergency_contact_phone</span>
+                <span class="chip">block_code</span>
+                <span class="chip">room_number</span>
+                <span class="chip">bed_number</span>
+            </div>
+
+            <h3 style="margin-top:1.5rem;">3. Automatic Processing</h3>
+            <ul style="padding-left:1.2rem; line-height:1.8;">
+                <li>Resident ID automatically generated</li>
+                <li>Hostel Card ID automatically generated</li>
+                <li>Duplicate email/CNIC rows skipped</li>
+                <li>Student/Employee/Worker validation</li>
+                <li>Optional room + bed assignment</li>
+                <li>Row-level error reporting</li>
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}

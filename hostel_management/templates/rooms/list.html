@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}Rooms - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+        <h1>Room Management</h1>
+        <div>
+            <a href="{{ url_for('rooms.add_block') }}" class="btn btn-primary">➕ Add Block</a>
+            <a href="{{ url_for('rooms.add_room') }}" class="btn btn-primary">➕ Add Room</a>
+        </div>
+    </div>
+    
+    <!-- Filter by Block -->
+    <div style="margin-bottom: 2rem; padding: 1.5rem; background: #f8f9fa; border-radius: 8px;">
+        <form method="GET" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+            <div>
+                <label>Filter by Block</label>
+                <select name="block">
+                    <option value="">All Blocks</option>
+                    {% for block in blocks %}
+                    <option value="{{ block.id }}" {% if request.args.get('block')|int == block.id %}selected{% endif %}>
+                        {{ block.block_name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div style="align-self: flex-end;">
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Filter</button>
+            </div>
+        </form>
+    </div>
+    
+    <!-- Rooms Table -->
+    {% if rooms %}
+    <table>
+        <thead>
+            <tr>
+                <th>Block</th>
+                <th>Room Number</th>
+                <th>Floor</th>
+                <th>Type</th>
+                <th>Beds</th>
+                <th>Occupied</th>
+                <th>Available</th>
+                <th>Occupancy</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for room in rooms %}
+            <tr>
+                <td><strong>{{ room.block.block_name }}</strong></td>
+                <td><strong>{{ room.room_number }}</strong></td>
+                <td>{{ room.floor }}</td>
+                <td>{{ room.room_type }}</td>
+                <td>{{ room.total_beds }}</td>
+                <td>{{ room.occupied_beds }}</td>
+                <td>
+                    {% if room.available_beds > 0 %}
+                        <span class="badge badge-success">{{ room.available_beds }}</span>
+                    {% else %}
+                        <span class="badge badge-danger">Full</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% set occupancy = (room.occupied_beds / room.total_beds * 100)|int %}
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <div style="width: 100px; height: 8px; background: #e9ecef; border-radius: 4px; overflow: hidden;">
+                            <div style="width: {{ occupancy }}%; height: 100%; background: {% if occupancy < 50 %}#28a745{% elif occupancy < 80 %}#ffc107{% else %}#dc3545{% endif %};"></div>
+                        </div>
+                        <span>{{ occupancy }}%</span>
+                    </div>
+                </td>
+                <td>
+                    <a href="{{ url_for('rooms.assign_resident', room_id=room.id) }}" class="btn btn-sm btn-primary">👤 Assign</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="card">
+        <p>No rooms found. <a href="{{ url_for('rooms.add_room') }}">Add one now</a></p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

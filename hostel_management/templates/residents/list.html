@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+
+{% block title %}Residents - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+        <h1>Residents</h1>
+        <div>
+            <a href="{{ url_for('residents.import_residents') }}" class="btn btn-success">📥 Import Excel</a>
+            <a href="{{ url_for('residents.add_resident') }}" class="btn btn-primary">➕ Add Resident</a>
+        </div>
+    </div>
+    
+    <!-- Filters -->
+    <div style="margin-bottom: 2rem; padding: 1.5rem; background: #f8f9fa; border-radius: 8px;">
+        <form method="GET" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 1rem;">
+            <div>
+                <label>Resident Type</label>
+                <select name="type">
+                    <option value="">All Types</option>
+                    <option value="Student" {% if request.args.get('type') == 'Student' %}selected{% endif %}>Student</option>
+                    <option value="Employee" {% if request.args.get('type') == 'Employee' %}selected{% endif %}>Employee</option>
+                    <option value="Worker" {% if request.args.get('type') == 'Worker' %}selected{% endif %}>Worker</option>
+                </select>
+            </div>
+            <div>
+                <label>Status</label>
+                <select name="status">
+                    <option value="Active" {% if request.args.get('status', 'Active') == 'Active' %}selected{% endif %}>Active</option>
+                    <option value="Inactive" {% if request.args.get('status') == 'Inactive' %}selected{% endif %}>Inactive</option>
+                    <option value="Suspended" {% if request.args.get('status') == 'Suspended' %}selected{% endif %}>Suspended</option>
+                </select>
+            </div>
+            <div style="align-self: flex-end;">
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Filter</button>
+            </div>
+            <div style="align-self: flex-end;">
+                <a href="{{ url_for('residents.list_residents') }}" class="btn btn-secondary" style="width: 100%;">Clear</a>
+            </div>
+        </form>
+    </div>
+    
+    <!-- Residents Table -->
+    {% if residents.items %}
+    <table>
+        <thead>
+            <tr>
+                <th>Resident ID</th>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Department</th>
+                <th>Phone</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for resident in residents.items %}
+            <tr>
+                <td><strong>{{ resident.resident_id }}</strong></td>
+                <td>{{ resident.name }}</td>
+                <td>
+                    {% if resident.resident_type == 'Student' %}
+                        <span class="badge badge-info">Student</span>
+                    {% elif resident.resident_type == 'Employee' %}
+                        <span class="badge badge-success">Employee</span>
+                    {% else %}
+                        <span class="badge badge-warning">Worker</span>
+                    {% endif %}
+                </td>
+                <td>{{ resident.department or 'N/A' }}</td>
+                <td>{{ resident.phone }}</td>
+                <td>
+                    {% if resident.status == 'Active' %}
+                        <span class="badge badge-success">{{ resident.status }}</span>
+                    {% elif resident.status == 'Inactive' %}
+                        <span class="badge badge-warning">{{ resident.status }}</span>
+                    {% else %}
+                        <span class="badge badge-danger">{{ resident.status }}</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <a href="{{ url_for('residents.view_resident', resident_id=resident.id) }}" class="btn btn-sm btn-primary">👁️ View</a>
+                    <a href="{{ url_for('residents.edit_resident', resident_id=resident.id) }}" class="btn btn-sm btn-secondary">✏️ Edit</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    
+    <!-- Pagination -->
+    {% if residents.pages > 1 %}
+    <div class="pagination">
+        {% if residents.has_prev %}
+            <a href="{{ url_for('residents.list_residents', page=residents.prev_num, type=request.args.get('type', ''), status=request.args.get('status', 'Active')) }}">← Previous</a>
+        {% endif %}
+        
+        {% for page_num in residents.iter_pages() %}
+            {% if page_num %}
+                {% if page_num == residents.page %}
+                    <span class="active">{{ page_num }}</span>
+                {% else %}
+                    <a href="{{ url_for('residents.list_residents', page=page_num, type=request.args.get('type', ''), status=request.args.get('status', 'Active')) }}">{{ page_num }}</a>
+                {% endif %}
+            {% endif %}
+        {% endfor %}
+        
+        {% if residents.has_next %}
+            <a href="{{ url_for('residents.list_residents', page=residents.next_num, type=request.args.get('type', ''), status=request.args.get('status', 'Active')) }}">Next →</a>
+        {% endif %}
+    </div>
+    {% endif %}
+    
+    {% else %}
+    <div class="card">
+        <p>No residents found. <a href="{{ url_for('residents.add_resident') }}">Add one now</a></p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

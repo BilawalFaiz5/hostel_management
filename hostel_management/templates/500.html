@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}500 - Server Error{% endblock %}
+
+{% block content %}
+<div class="main-content" style="text-align: center; padding: 3rem;">
+    <h1 style="font-size: 3rem; color: #dc3545;">500</h1>
+    <h2>Server Error</h2>
+    <p style="margin-top: 1rem; color: #666;">Something went wrong on our end. Please try again later.</p>
+    <a href="{{ url_for('dashboard.index') }}" class="btn btn-primary" style="margin-top: 2rem;">← Go to Dashboard</a>
+</div>
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Assign Resident - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <h1>👤 Assign Resident to Room</h1>
+    
+    <div class="card">
+        <div style="margin-bottom: 2rem; padding: 1rem; background: #d1ecf1; border-radius: 4px;">
+            <strong>Room Information:</strong>
+            <br>
+            Block: {{ room.block.block_name }} | 
+            Room: {{ room.room_number }} | 
+            Floor: {{ room.floor }} | 
+            Type: {{ room.room_type }} | 
+            Capacity: {{ room.total_beds }} beds
+            <br>
+            <strong>Current Occupancy: {{ room.occupied_beds }}/{{ room.total_beds }} ({{ (room.occupied_beds/room.total_beds*100)|int }}%)</strong>
+        </div>
+        
+        {% if room.available_beds > 0 %}
+        <form method="POST" style="max-width: 600px;">
+            <div class="form-group">
+                <label>Select Resident *</label>
+                <select name="resident_id" required>
+                    <option value="">-- Choose a Resident --</option>
+                    {% for resident in residents %}
+                    <option value="{{ resident.id }}">
+                        {{ resident.name }} ({{ resident.resident_id }}) - {{ resident.resident_type }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Select Bed *</label>
+                <select name="bed_id" required>
+                    <option value="">-- Available Beds --</option>
+                    {% for bed in available_beds %}
+                        {% if not bed.is_occupied %}
+                        <option value="{{ bed.id }}">
+                            {{ bed.bed_number }} (Room {{ room.room_number }})
+                        </option>
+                        {% endif %}
+                    {% endfor %}
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Expected Check-out Date</label>
+                <input type="date" name="expected_checkout_date">
+            </div>
+            
+            <div style="display: flex; gap: 1rem;">
+                <button type="submit" class="btn btn-success">✓ Assign Resident</button>
+                <a href="{{ url_for('rooms.list_rooms') }}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+        
+        {% else %}
+        <div style="background: #f8d7da; border: 1px solid #f5c6cb; padding: 1rem; border-radius: 4px; color: #721c24;">
+            <strong>❌ Room is Full!</strong>
+            <p>This room has no available beds. You cannot assign more residents.</p>
+            <a href="{{ url_for('rooms.list_rooms') }}" class="btn btn-secondary" style="margin-top: 1rem;">Back</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

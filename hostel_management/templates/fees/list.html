@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block title %}Fees - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+        <h1>Hostel Fees</h1>
+        <a href="{{ url_for('fees.add_fee') }}" class="btn btn-primary">➕ Add Fee</a>
+    </div>
+    
+    <!-- Filter -->
+    <div style="margin-bottom: 2rem; padding: 1.5rem; background: #f8f9fa; border-radius: 8px;">
+        <form method="GET" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
+            <div>
+                <label>Payment Status</label>
+                <select name="status">
+                    <option value="">All</option>
+                    <option value="Paid" {% if request.args.get('status') == 'Paid' %}selected{% endif %}>Paid</option>
+                    <option value="Unpaid" {% if request.args.get('status') == 'Unpaid' %}selected{% endif %}>Unpaid</option>
+                    <option value="Partial" {% if request.args.get('status') == 'Partial' %}selected{% endif %}>Partial</option>
+                </select>
+            </div>
+            <div style="align-self: flex-end;">
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Filter</button>
+            </div>
+            <div style="align-self: flex-end;">
+                <a href="{{ url_for('fees.list_fees') }}" class="btn btn-secondary" style="width: 100%;">Clear</a>
+            </div>
+        </form>
+    </div>
+    
+    <!-- Statistics -->
+    <div class="stats">
+        {% set paid_fees = fees.items|selectattr('payment_status', 'equalto', 'Paid')|list %}
+        {% set unpaid_fees = fees.items|selectattr('payment_status', 'equalto', 'Unpaid')|list %}
+        
+        {% set paid_amount = paid_fees|sum(attribute='amount') %}
+        {% set unpaid_amount = unpaid_fees|sum(attribute='amount') %}
+        
+        <div class="stat-card">
+            <h3>Total Paid</h3>
+            <div class="value">Rs. {{ "%.0f"|format(paid_amount) }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Total Unpaid</h3>
+            <div class="value">Rs. {{ "%.0f"|format(unpaid_amount) }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Total Outstanding</h3>
+            <div class="value">Rs. {{ "%.0f"|format(unpaid_amount + paid_amount) }}</div>
+        </div>
+    </div>
+    
+    <!-- Fees Table -->
+    {% if fees.items %}
+    <table>
+        <thead>
+            <tr>
+                <th>Resident</th>
+                <th>Fee Type</th>
+                <th>Amount</th>
+                <th>Month</th>
+                <th>Payment Status</th>
+                <th>Payment Date</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fee in fees.items %}
+            <tr>
+                <td>
+                    <a href="{{ url_for('residents.view_resident', resident_id=fee.resident_id) }}">
+                        {{ fee.resident.name }}
+                    </a>
+                </td>
+                <td>{{ fee.fee_type }}</td>
+                <td><strong>Rs. {{ fee.amount }}</strong></td>
+                <td>{{ fee.billing_month.strftime('%B %Y') }}</td>
+                <td>
+                    {% if fee.payment_status == 'Paid' %}
+                        <span class="badge badge-success">✓ Paid</span>
+                    {% elif fee.payment_status == 'Unpaid' %}
+                        <span class="badge badge-danger">✗ Unpaid</span>
+                    {% else %}
+                        <span class="badge badge-warning">⧖ Partial</span>
+                    {% endif %}
+                </td>
+                <td>{{ fee.payment_date.strftime('%d-%m-%Y') if fee.payment_date else '—' }}</td>
+                <td>
+                    {% if fee.payment_status != 'Paid' %}
+                    <form method="POST" action="{{ url_for('fees.mark_paid', fee_id=fee.id) }}" style="display: inline;">
+                        <input type="hidden" name="payment_method" value="Cash">
+                        <button type="submit" class="btn btn-sm btn-success">Mark Paid</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    
+    <!-- Pagination -->
+    {% if fees.pages > 1 %}
+    <div class="pagination">
+        {% if fees.has_prev %}
+            <a href="{{ url_for('fees.list_fees', page=fees.prev_num, status=request.args.get('status', '')) }}">← Previous</a>
+        {% endif %}
+        
+        {% for page_num in fees.iter_pages() %}
+            {% if page_num %}
+                {% if page_num == fees.page %}
+                    <span class="active">{{ page_num }}</span>
+                {% else %}
+                    <a href="{{ url_for('fees.list_fees', page=page_num, status=request.args.get('status', '')) }}">{{ page_num }}</a>
+                {% endif %}
+            {% endif %}
+        {% endfor %}
+        
+        {% if fees.has_next %}
+            <a href="{{ url_for('fees.list_fees', page=fees.next_num, status=request.args.get('status', '')) }}">Next →</a>
+        {% endif %}
+    </div>
+    {% endif %}
+    
+    {% else %}
+    <div class="card">
+        <p>No fees found. <a href="{{ url_for('fees.add_fee') }}">Add one now</a></p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

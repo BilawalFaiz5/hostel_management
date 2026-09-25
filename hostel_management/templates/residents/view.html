@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block title %}{{ resident.name }} - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+        <h1>{{ resident.name }}</h1>
+        <div>
+            <a href="{{ url_for('residents.edit_resident', resident_id=resident.id) }}" class="btn btn-primary">✏️ Edit</a>
+            <a href="{{ url_for('residents.download_card', resident_id=resident.id) }}" class="btn btn-primary">📥 Download Card</a>
+        </div>
+    </div>
+    
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+        <!-- Personal Information -->
+        <div class="card">
+            <div class="card-header">
+                <h3>Personal Information</h3>
+            </div>
+            
+            <table style="border: none;">
+                <tr>
+                    <td style="border: none; font-weight: 600; width: 40%;">Resident ID</td>
+                    <td style="border: none;"><strong>{{ resident.resident_id }}</strong></td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Card ID</td>
+                    <td style="border: none;">{{ resident.card_id }}</td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Type</td>
+                    <td style="border: none;">
+                        <span class="badge badge-info">{{ resident.resident_type }}</span>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Department</td>
+                    <td style="border: none;">{{ resident.department or 'N/A' }}</td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Status</td>
+                    <td style="border: none;">
+                        {% if resident.status == 'Active' %}
+                            <span class="badge badge-success">{{ resident.status }}</span>
+                        {% else %}
+                            <span class="badge badge-danger">{{ resident.status }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Email</td>
+                    <td style="border: none;">{{ resident.email or 'N/A' }}</td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Phone</td>
+                    <td style="border: none;">{{ resident.phone }}</td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">CNIC</td>
+                    <td style="border: none;">{{ resident.cnic or 'N/A' }}</td>
+                </tr>
+                <tr>
+                    <td style="border: none; font-weight: 600;">Joined</td>
+                    <td style="border: none;">{{ resident.joining_date.strftime('%d-%m-%Y') }}</td>
+                </tr>
+            </table>
+        </div>
+        
+        <!-- Hostel Card Preview -->
+        <div class="card">
+            <div class="card-header">
+                <h3>Hostel ID Card</h3>
+            </div>
+            <div style="text-align: center;">
+                {% if card_image %}
+                    <img src="data:image/png;base64,{{ card_image }}" alt="Hostel Card" style="max-width: 100%; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
+                {% else %}
+                    <p>Card not available</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <!-- Emergency Contact -->
+    <div class="card" style="margin-top: 2rem;">
+        <div class="card-header">
+            <h3>Emergency Contact</h3>
+        </div>
+        <table style="border: none;">
+            <tr>
+                <td style="border: none; font-weight: 600; width: 30%;">Name</td>
+                <td style="border: none;">{{ resident.emergency_contact_name or 'N/A' }}</td>
+            </tr>
+            <tr>
+                <td style="border: none; font-weight: 600;">Phone</td>
+                <td style="border: none;">{{ resident.emergency_contact_phone or 'N/A' }}</td>
+            </tr>
+        </table>
+    </div>
+    
+    <!-- Room Assignment -->
+    {% if assignment %}
+    <div class="card" style="margin-top: 2rem;">
+        <div class="card-header">
+            <h3>Room Assignment</h3>
+        </div>
+        <table style="border: none;">
+            <tr>
+                <td style="border: none; font-weight: 600; width: 30%;">Hostel Block</td>
+                <td style="border: none;">{{ assignment.bed.room.block.block_name }}</td>
+            </tr>
+            <tr>
+                <td style="border: none; font-weight: 600;">Floor</td>
+                <td style="border: none;">{{ assignment.bed.room.floor }}</td>
+            </tr>
+            <tr>
+                <td style="border: none; font-weight: 600;">Room Number</td>
+                <td style="border: none;">{{ assignment.bed.room.room_number }}</td>
+            </tr>
+            <tr>
+                <td style="border: none; font-weight: 600;">Bed Number</td>
+                <td style="border: none;">{{ assignment.bed.bed_number }}</td>
+            </tr>
+            <tr>
+                <td style="border: none; font-weight: 600;">Assigned Date</td>
+                <td style="border: none;">{{ assignment.assignment_date.strftime('%d-%m-%Y') }}</td>
+            </tr>
+            {% if assignment.expected_checkout_date %}
+            <tr>
+                <td style="border: none; font-weight: 600;">Expected Check-out</td>
+                <td style="border: none;">{{ assignment.expected_checkout_date.strftime('%d-%m-%Y') }}</td>
+            </tr>
+            {% endif %}
+        </table>
+    </div>
+    {% else %}
+    <div class="card" style="margin-top: 2rem; background: #fff3cd; border: 1px solid #ffc107;">
+        <p>⚠️ No active room assignment. <a href="{{ url_for('rooms.list_rooms') }}">Assign a room</a></p>
+    </div>
+    {% endif %}
+    
+    <!-- Financial Information -->
+    {% if resident.fees %}
+    <div class="card" style="margin-top: 2rem;">
+        <div class="card-header">
+            <h3>Financial Information</h3>
+        </div>
+        <p><strong>Total Outstanding Dues: Rs. {{ resident.get_total_dues() }}</strong></p>
+        
+        <table>
+            <thead>
+                <tr>
+                    <th>Fee Type</th>
+                    <th>Amount</th>
+                    <th>Month</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for fee in resident.fees %}
+                <tr>
+                    <td>{{ fee.fee_type }}</td>
+                    <td>Rs. {{ fee.amount }}</td>
+                    <td>{{ fee.billing_month.strftime('%B %Y') }}</td>
+                    <td>
+                        {% if fee.payment_status == 'Paid' %}
+                            <span class="badge badge-success">{{ fee.payment_status }}</span>
+                        {% else %}
+                            <span class="badge badge-danger">{{ fee.payment_status }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

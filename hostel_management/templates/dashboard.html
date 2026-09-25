@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <h1>Dashboard</h1>
+    
+    <!-- Statistics Cards -->
+    <div class="stats">
+        <div class="stat-card">
+            <h3>Total Residents</h3>
+            <div class="value">{{ total_residents }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Available Beds</h3>
+            <div class="value">{{ available_beds }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Occupancy Rate</h3>
+            <div class="value">{{ occupancy_rate }}%</div>
+        </div>
+        <div class="stat-card">
+            <h3>Unpaid Fees</h3>
+            <div class="value">{{ unpaid_fees_count }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Pending Complaints</h3>
+            <div class="value">{{ pending_complaints }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Total Rooms</h3>
+            <div class="value">{{ total_rooms }}</div>
+        </div>
+    </div>
+    
+    <!-- Action Buttons -->
+    <div style="margin-bottom: 2rem;">
+        <a href="{{ url_for('residents.add_resident') }}" class="btn btn-primary">➕ Add Resident</a>
+        <a href="{{ url_for('rooms.add_room') }}" class="btn btn-primary">➕ Add Room</a>
+        <a href="{{ url_for('fees.add_fee') }}" class="btn btn-primary">➕ Add Fee</a>
+        <a href="{{ url_for('complaints.add_complaint') }}" class="btn btn-primary">➕ Add Complaint</a>
+    </div>
+    
+    <!-- Recent Activity -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+        <!-- Recent Residents -->
+        <div class="card">
+            <div class="card-header">
+                <h3>Recent Residents</h3>
+            </div>
+            {% if recent_residents %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for resident in recent_residents %}
+                    <tr>
+                        <td><strong>{{ resident.name }}</strong></td>
+                        <td>{{ resident.resident_type }}</td>
+                        <td>
+                            <span class="badge badge-success">{{ resident.status }}</span>
+                        </td>
+                        <td>
+                            <a href="{{ url_for('residents.view_resident', resident_id=resident.id) }}" class="btn btn-sm btn-secondary">View</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>No residents yet.</p>
+            {% endif %}
+            <a href="{{ url_for('residents.list_residents') }}" class="btn btn-secondary" style="margin-top: 1rem;">View All</a>
+        </div>
+        
+        <!-- Recent Complaints -->
+        <div class="card">
+            <div class="card-header">
+                <h3>Recent Complaints</h3>
+            </div>
+            {% if recent_complaints %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Title</th>
+                        <th>Status</th>
+                        <th>Priority</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for complaint in recent_complaints %}
+                    <tr>
+                        <td><strong>{{ complaint.title[:20] }}</strong></td>
+                        <td>
+                            {% if complaint.status == 'Pending' %}
+                                <span class="badge badge-warning">{{ complaint.status }}</span>
+                            {% elif complaint.status == 'In Progress' %}
+                                <span class="badge badge-info">{{ complaint.status }}</span>
+                            {% elif complaint.status == 'Resolved' %}
+                                <span class="badge badge-success">{{ complaint.status }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if complaint.priority == 'Urgent' %}
+                                <span class="badge badge-danger">{{ complaint.priority }}</span>
+                            {% elif complaint.priority == 'High' %}
+                                <span class="badge badge-warning">{{ complaint.priority }}</span>
+                            {% else %}
+                                <span class="badge badge-info">{{ complaint.priority }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>No complaints yet.</p>
+            {% endif %}
+            <a href="{{ url_for('complaints.list_complaints') }}" class="btn btn-secondary" style="margin-top: 1rem;">View All</a>
+        </div>
+    </div>
+</div>
+
+<script>
+// Auto-refresh statistics
+setInterval(function() {
+    fetch("{{ url_for('dashboard.get_statistics') }}")
+        .then(response => response.json())
+        .then(data => {
+            // Update stats if needed
+            console.log('Dashboard stats updated', data);
+        });
+}, 30000); // Every 30 seconds
+</script>
+{% endblock %}

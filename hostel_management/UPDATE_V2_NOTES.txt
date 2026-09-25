@@ -1,0 +1,55 @@
+HOSTEL MANAGEMENT SYSTEM - DESKTOP V2 UPDATE
+============================================
+
+This version adds Resident CRUD editing/update support while keeping the existing
+Google Forms / Excel import workflow intact.
+
+NEW IN V2
+---------
+1. Residents screen now has:
+   - Edit Selected
+   - Delete Selected
+   - Refresh
+   - Double-click a resident to open Edit Resident
+   - Room / Bed column
+
+2. Edit Resident dialog allows updating:
+   - Full Name
+   - Phone
+   - Email
+   - CNIC
+   - Department / Program
+   - Joining Date
+   - Emergency Contact Name
+   - Emergency Contact Phone
+   - Resident Type
+   - Status
+   - Block / Room / Bed assignment
+
+3. Room/Bed updates are safe:
+   - Occupied beds cannot be assigned to another resident.
+   - Moving a resident releases the previous bed.
+   - Room occupied-bed counts are recalculated.
+   - Clearing all room fields releases the current assignment.
+
+4. Delete Resident:
+   - Confirmation is required.
+   - Active room/bed assignment is released before deletion.
+
+5. Duplicate email and CNIC checks are performed during editing.
+
+EXISTING FEATURES RETAINED
+---------------------------
+- Desktop CustomTkinter GUI
+- SQLite local database
+- Google Forms / Google Sheets -> Excel -> Import workflow
+- Automatic Excel column detection
+- Duplicate email/CNIC skipping during import
+- Automatic Resident ID / Card ID generation
+- Room / Bed assignment from Excel
+- Dashboard, Rooms & Beds, Fees, Complaints sections
+
+RUN
+---
+Double-click RUN_DESKTOP.bat on Windows.
+The first run installs the packages listed in requirements_desktop.txt.

@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Complaints - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+        <h1>Complaints & Maintenance Requests</h1>
+        <a href="{{ url_for('complaints.add_complaint') }}" class="btn btn-primary">➕ New Complaint</a>
+    </div>
+    
+    <!-- Filter -->
+    <div style="margin-bottom: 2rem; padding: 1.5rem; background: #f8f9fa; border-radius: 8px;">
+        <form method="GET" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
+            <div>
+                <label>Filter by Status</label>
+                <select name="status">
+                    <option value="">All</option>
+                    <option value="Pending" {% if request.args.get('status') == 'Pending' %}selected{% endif %}>Pending</option>
+                    <option value="In Progress" {% if request.args.get('status') == 'In Progress' %}selected{% endif %}>In Progress</option>
+                    <option value="Resolved" {% if request.args.get('status') == 'Resolved' %}selected{% endif %}>Resolved</option>
+                    <option value="Closed" {% if request.args.get('status') == 'Closed' %}selected{% endif %}>Closed</option>
+                </select>
+            </div>
+            <div style="align-self: flex-end;">
+                <button type="submit" class="btn btn-primary" style="width: 100%;">Filter</button>
+            </div>
+            <div style="align-self: flex-end;">
+                <a href="{{ url_for('complaints.list_complaints') }}" class="btn btn-secondary" style="width: 100%;">Clear</a>
+            </div>
+        </form>
+    </div>
+    
+    <!-- Statistics -->
+    <div class="stats">
+        {% set pending = complaints|selectattr('status', 'equalto', 'Pending')|list|length %}
+        {% set in_progress = complaints|selectattr('status', 'equalto', 'In Progress')|list|length %}
+        {% set resolved = complaints|selectattr('status', 'equalto', 'Resolved')|list|length %}
+        
+        <div class="stat-card">
+            <h3>Pending</h3>
+            <div class="value">{{ pending }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>In Progress</h3>
+            <div class="value">{{ in_progress }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Resolved</h3>
+            <div class="value">{{ resolved }}</div>
+        </div>
+        <div class="stat-card">
+            <h3>Total</h3>
+            <div class="value">{{ complaints|length }}</div>
+        </div>
+    </div>
+    
+    <!-- Complaints List -->
+    {% if complaints %}
+    <table>
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Resident</th>
+                <th>Category</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Submitted</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for complaint in complaints %}
+            <tr>
+                <td>
+                    <strong>{{ complaint.title }}</strong>
+                    <br>
+                    <small>{{ complaint.description[:60] }}...</small>
+                </td>
+                <td>
+                    <a href="{{ url_for('residents.view_resident', resident_id=complaint.resident_id) }}">
+                        {{ complaint.resident.name }}
+                    </a>
+                </td>
+                <td>{{ complaint.category }}</td>
+                <td>
+                    {% if complaint.priority == 'Urgent' %}
+                        <span class="badge badge-danger">{{ complaint.priority }}</span>
+                    {% elif complaint.priority == 'High' %}
+                        <span class="badge badge-warning">{{ complaint.priority }}</span>
+                    {% else %}
+                        <span class="badge badge-info">{{ complaint.priority }}</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if complaint.status == 'Pending' %}
+                        <span class="badge badge-warning">{{ complaint.status }}</span>
+                    {% elif complaint.status == 'In Progress' %}
+                        <span class="badge badge-info">{{ complaint.status }}</span>
+                    {% elif complaint.status == 'Resolved' %}
+                        <span class="badge badge-success">{{ complaint.status }}</span>
+                    {% else %}
+                        <span class="badge badge-secondary">{{ complaint.status }}</span>
+                    {% endif %}
+                </td>
+                <td>{{ complaint.created_at.strftime('%d-%m-%Y') }}</td>
+                <td>
+                    <button class="btn btn-sm btn-primary" onclick="openUpdateModal({{ complaint.id }}, '{{ complaint.status }}', '{{ complaint.resolution_notes or '' }}')">
+                        Update
+                    </button>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="card">
+        <p>No complaints found. Good job! 🎉</p>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Update Modal -->
+<div id="updateModal" style="display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.4);">
+    <div style="background-color: #fefefe; margin: 10% auto; padding: 20px; border: 1px solid #888; border-radius: 8px; width: 400px;">
+        <span style="color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer;" onclick="closeUpdateModal()">&times;</span>
+        <h3>Update Complaint Status</h3>
+        
+        <form id="updateForm" method="POST" style="margin-top: 1rem;">
+            <div class="form-group">
+                <label>Status</label>
+                <select name="status" id="statusSelect">
+                    <option value="Pending">Pending</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Resolved">Resolved</option>
+                    <option value="Closed">Closed</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Resolution Notes</label>
+                <textarea name="resolution_notes" id="resolutionNotes"></textarea>
+            </div>
+            
+            <div style="display: flex; gap: 1rem;">
+                <button type="submit" class="btn btn-success">Save</button>
+                <button type="button" class="btn btn-secondary" onclick="closeUpdateModal()">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function openUpdateModal(complaintId, status, notes) {
+    document.getElementById('updateModal').style.display = 'block';
+    document.getElementById('statusSelect').value = status;
+    document.getElementById('resolutionNotes').value = notes;
+    
+    const form = document.getElementById('updateForm');
+    form.action = "{{ url_for('complaints.update_complaint', complaint_id=0) }}".replace('0', complaintId);
+}
+
+function closeUpdateModal() {
+    document.getElementById('updateModal').style.display = 'none';
+}
+
+window.onclick = function(event) {
+    const modal = document.getElementById('updateModal');
+    if (event.target == modal) {
+        modal.style.display = 'none';
+    }
+}
+</script>
+{% endblock %}

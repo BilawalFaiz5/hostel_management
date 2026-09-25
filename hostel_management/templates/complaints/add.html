@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Add Complaint - {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="main-content">
+    <h1>➕ Submit New Complaint</h1>
+    
+    <div class="card" style="max-width: 700px;">
+        <form method="POST">
+            <div class="form-group">
+                <label>Resident *</label>
+                <select name="resident_id" required>
+                    <option value="">Select Resident</option>
+                    {% for resident in residents %}
+                    <option value="{{ resident.id }}">{{ resident.name }} ({{ resident.resident_id }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Complaint Title *</label>
+                <input type="text" name="title" placeholder="e.g., AC not working, Water shortage" required>
+            </div>
+            
+            <div class="form-group">
+                <label>Description *</label>
+                <textarea name="description" placeholder="Describe the issue in detail..." required></textarea>
+            </div>
+            
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Category *</label>
+                    <select name="category" required>
+                        <option value="">Select Category</option>
+                        <option value="Maintenance">Maintenance</option>
+                        <option value="Cleanliness">Cleanliness</option>
+                        <option value="Noise">Noise</option>
+                        <option value="Security">Security</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Priority</label>
+                    <select name="priority">
+                        <option value="Normal">Normal</option>
+                        <option value="Low">Low</option>
+                        <option value="High">High</option>
+                        <option value="Urgent">Urgent</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div style="display: flex; gap: 1rem;">
+                <button type="submit" class="btn btn-success">✓ Submit Complaint</button>
+                <a href="{{ url_for('complaints.list_complaints') }}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
