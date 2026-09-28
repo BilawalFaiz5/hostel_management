@@ -18,6 +18,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from tkcalendar import DateEntry
+from desktop_id_cards import ensure_card_table, render_card
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, 'hostel_management.db')
@@ -131,6 +132,7 @@ class DB:
             'INSERT OR IGNORE INTO app_users (username, password_hash, role, created_at) VALUES (?,?,?,?)',
             ('admin', hashlib.sha256('admin123'.encode('utf-8')).hexdigest(), 'Admin', datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
         )
+        ensure_card_table(self.conn)
         self.conn.commit()
 
     def verify_admin(self, username, password):
@@ -534,6 +536,7 @@ class HostelApp(ctk.CTk):
         nav = [
             ('dashboard', '⌂', 'Dashboard', self.show_dashboard),
             ('residents', '♟', 'Residents', self.show_residents),
+            ('idcards', '▣', 'ID Cards', self.show_id_cards),
             ('import', '⇩', 'Excel Import', self.show_import),
             ('rooms', '▦', 'Rooms & Beds', self.show_rooms),
             ('fees', '₨', 'Fees Management', self.show_fees),
@@ -1766,6 +1769,138 @@ class HostelApp(ctk.CTk):
                 os.system(f'xdg-open "{folder}"')
         except Exception as e:
             messagebox.showerror('Open Folder Failed', str(e), parent=self)
+
+    def show_id_cards(self):
+        self.page_key = 'idcards'
+        self.clear_content('ID Cards')
+        self._card_image = None
+        self._card_photo = None
+
+        toolbar = ctk.CTkFrame(self.content, fg_color='transparent')
+        toolbar.pack(fill='x', pady=(0, 12))
+        search = ctk.CTkEntry(toolbar, placeholder_text='Search name, ID, phone, CNIC...', height=42)
+        search.pack(side='left', fill='x', expand=True, padx=(0, 8))
+        ctk.CTkButton(toolbar, text='↻ Refresh', width=100, height=42, command=lambda: load_rows()).pack(side='right', padx=4)
+
+        body = ctk.CTkFrame(self.content, fg_color='transparent')
+        body.pack(fill='both', expand=True)
+        body.grid_columnconfigure(0, weight=1)
+        body.grid_columnconfigure(1, weight=0)
+        body.grid_rowconfigure(0, weight=1)
+
+        left = ctk.CTkFrame(body, fg_color=COLORS['panel'], border_width=1, border_color=COLORS['border'], corner_radius=14)
+        left.grid(row=0, column=0, sticky='nsew', padx=(0, 14))
+        columns = ('id', 'name', 'type', 'room', 'status')
+        tree = ttk.Treeview(left, columns=columns, show='headings', height=20)
+        for c, h, w in [('id', 'Resident ID', 130), ('name', 'Name', 160), ('type', 'Type', 75),
+                        ('room', 'Room / Bed', 110), ('status', 'Status', 75)]:
+            tree.heading(c, text=h)
+            tree.column(c, width=w, anchor='w')
+        tree.pack(fill='both', expand=True, padx=14, pady=14)
+
+        right = ctk.CTkFrame(body, fg_color=COLORS['panel'], border_width=1, border_color=COLORS['border'], corner_radius=14, width=600)
+        right.grid(row=0, column=1, sticky='n')
+        ctk.CTkLabel(right, text='CARD PREVIEW', text_color=COLORS['muted'],
+                     font=ctk.CTkFont(size=11, weight='bold')).pack(anchor='w', padx=18, pady=(16, 8))
+        preview_holder = ctk.CTkFrame(right, width=560, height=347, fg_color=COLORS['panel2'], corner_radius=10)
+        preview_holder.pack(padx=18, pady=(0, 12))
+        preview_holder.pack_propagate(False)
+        preview = tk.Label(preview_holder, text='Select a resident\nto see the ID card', bg=COLORS['panel2'],
+                           fg=COLORS['muted'], font=('Segoe UI', 11), bd=0, highlightthickness=0)
+        preview.pack(fill='both', expand=True)
+        btn_row = ctk.CTkFrame(right, fg_color='transparent')
+        btn_row.pack(fill='x', padx=18, pady=(0, 18))
+        ctk.CTkButton(btn_row, text='⇩ Download Card (PNG)', height=42, fg_color=COLORS['green'],
+                      hover_color='#12A57F', command=lambda: download_selected()).pack(side='left', fill='x', expand=True, padx=(0, 6))
+        ctk.CTkButton(btn_row, text='⇩ Download All Cards', height=42, fg_color=COLORS['purple'],
+                      command=lambda: download_all()).pack(side='left', fill='x', expand=True, padx=(6, 0))
+
+        def build_card(db_id):
+            r = self.db.conn.execute('SELECT * FROM residents WHERE id=?', (db_id,)).fetchone()
+            if not r:
+                return None, None
+            return r, render_card(self.db.conn, r, self.db.resident_assignment(db_id))
+
+        def selected_id():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showwarning('Select Resident', 'Please select a resident first.', parent=self)
+                return None
+            return int(sel[0])
+
+        def on_select(_event=None):
+            sel = tree.selection()
+            if not sel:
+                return
+            try:
+                r, img = build_card(int(sel[0]))
+                if img is None:
+                    return
+                from PIL import Image as PILImage, ImageTk
+                self._card_image = img
+                small = img.resize((560, 347), PILImage.LANCZOS)
+                self._card_photo = ImageTk.PhotoImage(small, master=preview)  # keep a reference
+                preview.configure(image=self._card_photo, text='')
+                preview.image = self._card_photo
+            except Exception as e:
+                messagebox.showerror('Card Error', str(e), parent=self)
+
+        def download_selected():
+            db_id = selected_id()
+            if not db_id:
+                return
+            try:
+                r, img = build_card(db_id)
+                path = filedialog.asksaveasfilename(
+                    title='Save ID Card', defaultextension='.png', filetypes=[('PNG Image', '*.png')],
+                    initialfile=f"hostel_card_{r['resident_id']}.png", parent=self)
+                if not path:
+                    return
+                img.save(path, format='PNG')
+                messagebox.showinfo('Card Saved', f'ID card saved successfully.\n\n{path}', parent=self)
+            except Exception as e:
+                messagebox.showerror('Download Failed', str(e), parent=self)
+
+        def download_all():
+            items = tree.get_children()
+            if not items:
+                messagebox.showwarning('No Residents', 'There are no residents to create cards for.', parent=self)
+                return
+            folder = filedialog.askdirectory(title='Select folder to save all ID cards', parent=self)
+            if not folder:
+                return
+            saved, failed = 0, 0
+            for iid in items:
+                try:
+                    r, img = build_card(int(iid))
+                    img.save(os.path.join(folder, f"hostel_card_{r['resident_id']}.png"), format='PNG')
+                    saved += 1
+                except Exception:
+                    failed += 1
+            messagebox.showinfo('Done', f'{saved} card(s) saved to:\n{folder}' + (f'\n{failed} failed.' if failed else ''), parent=self)
+
+        def load_rows(*_):
+            term = search.get().strip()
+            tree.delete(*tree.get_children())
+            sql = '''SELECT r.id,r.resident_id,r.name,r.resident_type,r.status,
+                     CASE WHEN hb.block_code IS NOT NULL THEN hb.block_code || ' / ' || rm.room_number || ' / Bed ' || b.bed_number ELSE '-' END AS room_label
+                     FROM residents r
+                     LEFT JOIN room_assignments ra ON ra.resident_id=r.id AND ra.status='Active'
+                     LEFT JOIN beds b ON b.id=ra.bed_id
+                     LEFT JOIN rooms rm ON rm.id=b.room_id
+                     LEFT JOIN hostel_blocks hb ON hb.id=rm.block_id'''
+            params = []
+            if term:
+                sql += " WHERE r.resident_id LIKE ? OR r.name LIKE ? OR r.phone LIKE ? OR r.cnic LIKE ? OR r.email LIKE ?"
+                params = [f'%{term}%'] * 5
+            sql += ' ORDER BY r.id DESC'
+            for r in self.db.query(sql, params):
+                tree.insert('', 'end', iid=str(r['id']), values=(r['resident_id'], r['name'], r['resident_type'], r['room_label'], r['status'] or 'Active'))
+
+        search.bind('<KeyRelease>', load_rows)
+        tree.bind('<<TreeviewSelect>>', on_select)
+        tree.bind('<Double-1>', lambda _e: download_selected())
+        load_rows()
 
     def show_complaints(self):
         self.page_key='complaints'; self.clear_content('Complaints')

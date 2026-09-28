@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block title %}Resident ID Card{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-4 no-print">
+        <div>
+            <h2 class="mb-1">Resident ID Card</h2>
+            <p class="text-muted mb-0">
+                {{ resident.name }} — {{ resident.resident_id }}
+            </p>
+        </div>
+
+        <div class="d-flex gap-2">
+            <a
+                href="{{ url_for('id_cards.index') }}"
+                class="btn btn-outline-secondary"
+            >
+                <i class="bi bi-arrow-left"></i>
+                Back
+            </a>
+
+            <a
+                href="{{ url_for('id_cards.download_card', resident_id=resident.id) }}"
+                class="btn btn-success"
+            >
+                <i class="bi bi-download"></i>
+                Download PNG
+            </a>
+
+            <button
+                type="button"
+                class="btn btn-dark"
+                onclick="window.print()"
+            >
+                <i class="bi bi-printer"></i>
+                Print
+            </button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 no-print mb-4">
+        <div class="card-body">
+            <div class="row g-3">
+
+                <div class="col-md-3">
+                    <small class="text-muted">Resident ID</small>
+                    <div class="fw-semibold">
+                        {{ resident.resident_id }}
+                    </div>
+                </div>
+
+                <div class="col-md-3">
+                    <small class="text-muted">Name</small>
+                    <div class="fw-semibold">
+                        {{ resident.name }}
+                    </div>
+                </div>
+
+                <div class="col-md-2">
+                    <small class="text-muted">Type</small>
+                    <div class="fw-semibold">
+                        {{ resident.resident_type }}
+                    </div>
+                </div>
+
+                <div class="col-md-2">
+                    <small class="text-muted">Department</small>
+                    <div class="fw-semibold">
+                        {{ resident.department or '—' }}
+                    </div>
+                </div>
+
+                <div class="col-md-2">
+                    <small class="text-muted">Status</small>
+                    <div class="fw-semibold">
+                        {{ resident.status or '—' }}
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <div class="id-card-preview">
+        <img
+            src="data:image/png;base64,{{ card_image }}"
+            alt="ID Card for {{ resident.name }}"
+            class="generated-card-image"
+        >
+    </div>
+
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .id-card-preview {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 20px;
+    }
+
+    .generated-card-image {
+        width: min(1000px, 100%);
+        height: auto;
+        display: block;
+        border-radius: 16px;
+        box-shadow: 0 12px 35px rgba(0, 0, 0, 0.18);
+    }
+
+    @media print {
+        body {
+            background: #fff !important;
+        }
+
+        .no-print,
+        nav,
+        aside,
+        footer,
+        .sidebar,
+        .navbar {
+            display: none !important;
+        }
+
+        .container-fluid {
+            width: 100% !important;
+            max-width: 100% !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        .id-card-preview {
+            padding: 0 !important;
+        }
+
+        .generated-card-image {
+            width: 100% !important;
+            max-width: 1000px !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+        }
+
+        @page {
+            size: landscape;
+            margin: 10mm;
+        }
+    }
+</style>
+{% endblock %}

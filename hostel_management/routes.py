@@ -5,7 +5,12 @@ from models import (
 )
 from card_generator import HostelCardGenerator
 from datetime import datetime, timedelta
+from io import BytesIO
 import os
+
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
 
 # Create blueprints
 residents_bp = Blueprint('residents', __name__, url_prefix='/residents')
@@ -369,18 +374,68 @@ def edit_resident(resident_id):
 
 @residents_bp.route('/<int:resident_id>/card')
 def download_card(resident_id):
-    """Download hostel card"""
+    """Download resident hostel ID card as a PNG image."""
     resident = Resident.query.get_or_404(resident_id)
     assignment = resident.get_active_assignment()
-    
+
     card_gen = HostelCardGenerator()
     card_bytes = card_gen.get_card_bytes(resident, assignment)
-    
+
     return send_file(
         card_bytes,
         mimetype='image/png',
         as_attachment=True,
         download_name=f'hostel_card_{resident.resident_id}.png'
+    )
+
+
+@residents_bp.route('/<int:resident_id>/card/pdf')
+def download_card_pdf(resident_id):
+    """Download the resident ID card as a print-ready PDF."""
+    resident = Resident.query.get_or_404(resident_id)
+    assignment = resident.get_active_assignment()
+
+    # Generate the same card image used by the resident preview/download.
+    card_gen = HostelCardGenerator()
+    card_bytes = card_gen.get_card_bytes(resident, assignment)
+
+    # Keep the card at its original 850x540 aspect ratio and fit it
+    # cleanly on a landscape A4 page with margins.
+    pdf_buffer = BytesIO()
+    page_width, page_height = landscape(A4)
+    pdf = canvas.Canvas(pdf_buffer, pagesize=(page_width, page_height))
+
+    margin = 28
+    available_width = page_width - (2 * margin)
+    available_height = page_height - (2 * margin)
+    card_ratio = 850 / 540
+
+    draw_width = available_width
+    draw_height = draw_width / card_ratio
+    if draw_height > available_height:
+        draw_height = available_height
+        draw_width = draw_height * card_ratio
+
+    x = (page_width - draw_width) / 2
+    y = (page_height - draw_height) / 2
+
+    pdf.drawImage(
+        ImageReader(card_bytes),
+        x, y,
+        width=draw_width,
+        height=draw_height,
+        preserveAspectRatio=True,
+        mask='auto'
+    )
+    pdf.showPage()
+    pdf.save()
+    pdf_buffer.seek(0)
+
+    return send_file(
+        pdf_buffer,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=f'hostel_card_{resident.resident_id}.pdf'
     )
 
 # ==================== ROOMS ====================
@@ -673,3 +728,5 @@ def register_routes(app):
     app.register_blueprint(rooms_bp)
     app.register_blueprint(fees_bp)
     app.register_blueprint(complaints_bp)
+    from id_card_routes import id_cards_bp
+    app.register_blueprint(id_cards_bp)

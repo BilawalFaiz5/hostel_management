@@ -1,200 +1,373 @@
-import qrcode
-from PIL import Image, ImageDraw, ImageFont
-from io import BytesIO
-from datetime import datetime, timedelta
 import os
+from io import BytesIO
+
+try:
+    import qrcode
+except ImportError:  # keep the app running even if qrcode is not installed
+    qrcode = None
+from PIL import Image, ImageDraw, ImageFont
+
 
 class HostelCardGenerator:
-    """Generate hostel resident cards with QR codes"""
-    
-    # Card dimensions
-    CARD_WIDTH = 850  # pixels (typical credit card)
-    CARD_HEIGHT = 540
-    BORDER = 30
-    
-    # Colors
-    HEADER_BG = (0, 102, 204)  # Blue
-    TEXT_COLOR = (0, 0, 0)
-    SECONDARY_TEXT = (64, 64, 64)
-    
-    def __init__(self):
-        self.font_large = None
-        self.font_medium = None
-        self.font_small = None
-        self.load_fonts()
-    
-    def load_fonts(self):
-        """Load fonts with fallback"""
-        try:
-            self.font_large = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 24)
-            self.font_medium = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 14)
-            self.font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 11)
-        except:
-            # Fallback to default font
-            self.font_large = ImageFont.load_default()
-            self.font_medium = ImageFont.load_default()
-            self.font_small = ImageFont.load_default()
-    
+    """
+    PNG-only hostel ID card generator.
+
+    PDF functionality is intentionally not included.
+    """
+
+    CARD_WIDTH = 1000
+    CARD_HEIGHT = 620
+
+    HEADER_HEIGHT = 105
+
+    BG = (248, 250, 252)
+    HEADER_BG = (17, 94, 163)
+    HEADER_DARK = (12, 68, 118)
+    TEXT = (25, 35, 45)
+    MUTED = (95, 105, 115)
+    WHITE = (255, 255, 255)
+    BORDER = (210, 218, 226)
+    ACCENT = (17, 94, 163)
+
+    def _font(self, size, bold=False):
+        candidates = []
+
+        if bold:
+            candidates += [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+            ]
+        else:
+            candidates += [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+            ]
+
+        candidates += [
+            "arialbd.ttf" if bold else "arial.ttf",
+            "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
+        ]
+
+        for path in candidates:
+            try:
+                return ImageFont.truetype(path, size=size)
+            except Exception:
+                continue
+
+        return ImageFont.load_default()
+
     def generate_qr_code(self, data):
-        """Generate QR code image"""
+        if qrcode is None:
+            box = Image.new("RGB", (155, 155), "white")
+            d = ImageDraw.Draw(box)
+            d.rectangle((0, 0, 154, 154), outline=(150, 150, 150), width=2)
+            d.text((28, 70), "pip install qrcode", fill=(120, 120, 120), font=self._font(13))
+            return box
         qr = qrcode.QRCode(
             version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_L,
-            box_size=5,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=8,
             border=2,
         )
-        qr.add_data(data)
+        qr.add_data(data or "")
         qr.make(fit=True)
-        qr_image = qr.make_image(fill_color="black", back_color="white")
-        return qr_image.resize((120, 120), Image.Resampling.LANCZOS)
-    
-    def generate_card(self, resident, assignment=None):
-        """Generate hostel card image"""
-        
-        # Create card background
-        card = Image.new('RGB', (self.CARD_WIDTH, self.CARD_HEIGHT), 'white')
-        draw = ImageDraw.Draw(card)
-        
-        # Draw header
-        draw.rectangle(
-            [(0, 0), (self.CARD_WIDTH, 80)],
+
+        image = qr.make_image(
+            fill_color="black",
+            back_color="white"
+        ).convert("RGB")
+
+        return image.resize((155, 155), Image.Resampling.LANCZOS)
+
+    def _resolve_photo_path(self, resident):
+        raw = getattr(resident, "profile_photo", None)
+
+        if not raw:
+            return None
+
+        raw = str(raw)
+
+        if os.path.isabs(raw) and os.path.isfile(raw):
+            return raw
+
+        candidates = [
+            raw,
+            os.path.join("static", raw),
+            os.path.join("static", "uploads", raw),
+            os.path.join("uploads", raw),
+        ]
+
+        # Also support values already containing "static/".
+        normalized = raw.replace("\\", "/")
+        if normalized.startswith("static/"):
+            candidates.append(normalized)
+
+        for candidate in candidates:
+            if os.path.isfile(candidate):
+                return candidate
+
+        return None
+
+    def _load_photo(self, resident):
+        path = self._resolve_photo_path(resident)
+
+        if not path:
+            return None
+
+        try:
+            image = Image.open(path).convert("RGB")
+            return image
+        except Exception:
+            return None
+
+    def _fit_crop(self, image, width, height):
+        ratio = max(width / image.width, height / image.height)
+
+        new_size = (
+            int(image.width * ratio),
+            int(image.height * ratio)
+        )
+
+        image = image.resize(
+            new_size,
+            Image.Resampling.LANCZOS
+        )
+
+        left = (image.width - width) // 2
+        top = (image.height - height) // 2
+
+        return image.crop(
+            (left, top, left + width, top + height)
+        )
+
+    def _draw_centered(self, draw, text, y, font, width, fill):
+        bbox = draw.textbbox((0, 0), text, font=font)
+        text_width = bbox[2] - bbox[0]
+        x = (width - text_width) // 2
+        draw.text((x, y), text, font=font, fill=fill)
+
+    def generate_card(self, resident, card=None, assignment=None):
+        canvas = Image.new(
+            "RGB",
+            (self.CARD_WIDTH, self.CARD_HEIGHT),
+            self.BG
+        )
+
+        draw = ImageDraw.Draw(canvas)
+
+        # Outer border
+        draw.rounded_rectangle(
+            (5, 5, self.CARD_WIDTH - 5, self.CARD_HEIGHT - 5),
+            radius=22,
+            outline=self.BORDER,
+            width=3
+        )
+
+        # Header
+        draw.rounded_rectangle(
+            (7, 7, self.CARD_WIDTH - 7, self.HEADER_HEIGHT),
+            radius=18,
             fill=self.HEADER_BG
         )
-        
-        # Header text
-        draw.text(
-            (self.CARD_WIDTH // 2, 20),
-            "UNIVERSITY HOSTEL",
-            font=self.font_large,
-            fill=(255, 255, 255),
-            anchor="mm"
+
+        title_font = self._font(34, True)
+        sub_font = self._font(17, False)
+
+        self._draw_centered(
+            draw,
+            "HOSTEL MANAGEMENT SYSTEM",
+            22,
+            title_font,
+            self.CARD_WIDTH,
+            self.WHITE
         )
-        draw.text(
-            (self.CARD_WIDTH // 2, 60),
+
+        self._draw_centered(
+            draw,
             "RESIDENT ID CARD",
-            font=self.font_small,
-            fill=(255, 255, 255),
-            anchor="mm"
+            68,
+            sub_font,
+            self.CARD_WIDTH,
+            self.WHITE
         )
-        
-        # Profile photo placeholder
-        photo_x, photo_y = 50, 120
-        photo_size = 90
-        draw.rectangle(
-            [(photo_x, photo_y), (photo_x + photo_size, photo_y + photo_size)],
-            outline=self.SECONDARY_TEXT,
+
+        # Photo
+        photo_x, photo_y = 45, 145
+        photo_w, photo_h = 190, 235
+
+        draw.rounded_rectangle(
+            (
+                photo_x - 4,
+                photo_y - 4,
+                photo_x + photo_w + 4,
+                photo_y + photo_h + 4
+            ),
+            radius=12,
+            fill=self.WHITE,
+            outline=self.BORDER,
             width=2
         )
+
+        photo = self._load_photo(resident)
+
+        if photo:
+            photo = self._fit_crop(
+                photo,
+                photo_w,
+                photo_h
+            )
+            canvas.paste(photo, (photo_x, photo_y))
+        else:
+            placeholder_font = self._font(23, True)
+            self._draw_centered(
+                draw,
+                "PHOTO",
+                photo_y + 100,
+                placeholder_font,
+                photo_x * 2 + photo_w,
+                self.MUTED
+            )
+
+        # Resident information
+        info_x = 275
+        value_x = 455
+
+        label_font = self._font(17, True)
+        value_font = self._font(19, False)
+        name_font = self._font(29, True)
+
         draw.text(
-            (photo_x + photo_size // 2, photo_y + photo_size // 2),
-            "[PHOTO]",
-            font=self.font_small,
-            fill=self.SECONDARY_TEXT,
-            anchor="mm"
+            (info_x, 145),
+            str(resident.name or "—"),
+            font=name_font,
+            fill=self.HEADER_DARK
         )
-        
-        # Information section
-        info_x = photo_x + photo_size + 30
-        info_y = 120
-        line_height = 28
-        
-        # Name
+
+        rows = [
+            ("Resident ID", getattr(resident, "resident_id", None)),
+            ("Card ID", getattr(resident, "card_id", None)),
+            ("Type", getattr(resident, "resident_type", None)),
+            ("Department", getattr(resident, "department", None)),
+            ("Status", getattr(resident, "status", None)),
+        ]
+
+        y = 195
+
+        for label, value in rows:
+            draw.text(
+                (info_x, y),
+                label,
+                font=label_font,
+                fill=self.MUTED
+            )
+            draw.text(
+                (value_x, y),
+                str(value or "—"),
+                font=value_font,
+                fill=self.TEXT
+            )
+            y += 43
+
+        # Room / bed
+        room_number = "—"
+        bed_number = "—"
+
+        if assignment and getattr(assignment, "bed", None):
+            bed = assignment.bed
+
+            if getattr(bed, "room", None):
+                room_number = getattr(
+                    bed.room,
+                    "room_number",
+                    "—"
+                )
+
+            bed_number = getattr(
+                bed,
+                "bed_number",
+                "—"
+            )
+
         draw.text(
-            (info_x, info_y),
-            f"Name: {resident.name}",
-            font=self.font_medium,
-            fill=self.TEXT_COLOR
+            (info_x, 420),
+            "Room",
+            font=label_font,
+            fill=self.MUTED
         )
-        
-        # Resident ID
         draw.text(
-            (info_x, info_y + line_height),
-            f"ID: {resident.resident_id}",
-            font=self.font_medium,
-            fill=self.TEXT_COLOR
+            (value_x, 420),
+            str(room_number),
+            font=value_font,
+            fill=self.TEXT
         )
-        
-        # Type
+
         draw.text(
-            (info_x, info_y + 2 * line_height),
-            f"Type: {resident.resident_type}",
-            font=self.font_medium,
-            fill=self.TEXT_COLOR
+            (info_x, 462),
+            "Bed",
+            font=label_font,
+            fill=self.MUTED
         )
-        
-        # Department
-        dept_text = f"Dept: {resident.department or 'N/A'}"[:30]
         draw.text(
-            (info_x, info_y + 3 * line_height),
-            dept_text,
-            font=self.font_medium,
-            fill=self.TEXT_COLOR
+            (value_x, 462),
+            str(bed_number),
+            font=value_font,
+            fill=self.TEXT
         )
-        
-        # Room and Bed info
-        room_info = "Room: -"
-        bed_info = "Bed: -"
-        
-        if assignment:
-            room = assignment.bed.room
-            block = room.block
-            room_info = f"Hostel: {block.block_name}, Room: {room.room_number}"
-            bed_info = f"Bed: {assignment.bed.bed_number}"
-        
+
+        # Card dates
+        if card:
+            issue = card.issue_date.strftime("%d-%m-%Y") if card.issue_date else "—"
+            expiry = card.expiry_date.strftime("%d-%m-%Y") if card.expiry_date else "—"
+        else:
+            issue = "—"
+            expiry = "—"
+
         draw.text(
-            (info_x, info_y + 4 * line_height),
-            room_info,
-            font=self.font_medium,
-            fill=self.TEXT_COLOR
+            (45, 515),
+            f"Issue: {issue}",
+            font=self._font(16, False),
+            fill=self.MUTED
         )
-        
+
         draw.text(
-            (info_x, info_y + 5 * line_height),
-            bed_info,
-            font=self.font_small,
-            fill=self.TEXT_COLOR
+            (45, 550),
+            f"Expiry: {expiry}",
+            font=self._font(16, False),
+            fill=self.MUTED
         )
-        
-        # Validity
-        validity_date = (datetime.now() + timedelta(days=365)).strftime("%d-%m-%Y")
-        draw.text(
-            (info_x, info_y + 6 * line_height),
-            f"Valid Until: {validity_date}",
-            font=self.font_small,
-            fill=self.SECONDARY_TEXT
+
+        # QR
+        qr_data = (
+            getattr(card, "qr_data", None)
+            if card else
+            f"HOSTEL-ID-CARD|Card ID:{resident.card_id}|Resident ID:{resident.resident_id}|Name:{resident.name}"
         )
-        
-        # QR Code
-        qr_data = f"{resident.card_id}|{resident.resident_id}|{resident.name}"
+
         qr_image = self.generate_qr_code(qr_data)
-        qr_x, qr_y = self.CARD_WIDTH - 150, self.CARD_HEIGHT - 150
-        card.paste(qr_image, (qr_x, qr_y))
-        
-        # Draw border
-        draw.rectangle(
-            [(0, 0), (self.CARD_WIDTH - 1, self.CARD_HEIGHT - 1)],
-            outline=self.SECONDARY_TEXT,
-            width=2
+
+        qr_x = self.CARD_WIDTH - 195
+        qr_y = self.CARD_HEIGHT - 185
+
+        canvas.paste(qr_image, (qr_x, qr_y))
+
+        draw.text(
+            (qr_x + 7, qr_y + 158),
+            "SCAN TO VERIFY",
+            font=self._font(14, True),
+            fill=self.MUTED
         )
-        
-        return card
-    
-    def save_card(self, resident, assignment=None, filepath=None):
-        """Save card to file"""
-        card = self.generate_card(resident, assignment)
-        
-        if filepath is None:
-            filepath = f"card_{resident.resident_id}.png"
-        
-        card.save(filepath)
-        return filepath
-    
-    def get_card_bytes(self, resident, assignment=None):
-        """Get card as bytes (for direct viewing)"""
-        card = self.generate_card(resident, assignment)
-        
-        img_io = BytesIO()
-        card.save(img_io, 'PNG', quality=95)
-        img_io.seek(0)
-        
-        return img_io
+
+        return canvas
+
+    def get_card_bytes(self, resident, card=None, assignment=None):
+        image = self.generate_card(
+            resident=resident,
+            card=card,
+            assignment=assignment
+        )
+
+        output = BytesIO()
+        image.save(output, format="PNG")
+        output.seek(0)
+
+        return output

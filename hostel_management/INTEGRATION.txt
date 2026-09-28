@@ -1,0 +1,96 @@
+# ID CARD MODULE - INTEGRATION
+
+## 1. Replace models.py
+
+Use the supplied `models.py` from this package.
+
+It keeps your existing Resident model and adds:
+
+    ResidentCard
+
+The old `Resident.card_id` is intentionally kept for compatibility with your
+existing database/resident records. The new `resident_cards` table stores:
+
+- resident_id
+- issue_date
+- expiry_date
+- status
+- qr_data
+- created_at
+- updated_at
+
+## 2. Add the blueprint to app.py
+
+If your app currently has:
+
+    from routes import ...
+
+add:
+
+    from id_card_routes import id_cards_bp
+
+After the Flask app is created / blueprints are registered, add:
+
+    app.register_blueprint(id_cards_bp)
+
+If your project uses an application factory, put the import and
+`register_blueprint()` inside the factory in the same place where the other
+blueprints are registered.
+
+## 3. Create the new database table
+
+Because this feature adds a new table, run your normal database initialization
+once. If your project uses:
+
+    db.create_all()
+
+run it after the new model is imported.
+
+For an existing SQLite database, `create_all()` will create the new
+`resident_cards` table without deleting the existing residents.
+
+If your project uses Flask-Migrate/Alembic instead, make a migration and
+upgrade the database.
+
+## 4. Template location
+
+Copy:
+
+    templates/id_cards/list.html
+    templates/id_cards/card.html
+
+into your project's templates directory.
+
+Both templates extend:
+
+    base.html
+
+so they use your existing dashboard layout.
+
+## 5. Optional sidebar/menu link
+
+Add a menu link wherever your dashboard navigation is defined:
+
+    <a href="{{ url_for('id_cards.index') }}">
+        ID Cards
+    </a>
+
+## 6. URL flow
+
+ID Card module:
+
+    /id-cards/
+
+Resident card:
+
+    /id-cards/<resident_id>
+
+PNG download:
+
+    /id-cards/<resident_id>/download
+
+Printing is handled by the browser's print dialog:
+
+    window.print()
+
+There is intentionally NO PDF route and NO PDF button.

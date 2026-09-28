@@ -43,6 +43,12 @@ class Resident(db.Model):
     fees = db.relationship('Fee', backref='resident', cascade='all, delete-orphan')
     complaints = db.relationship('Complaint', backref='resident', cascade='all, delete-orphan')
     check_ins = db.relationship('CheckInOut', backref='resident', cascade='all, delete-orphan')
+    id_card = db.relationship(
+        'ResidentCard',
+        back_populates='resident',
+        uselist=False,
+        cascade='all, delete-orphan'
+    )
     
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -75,6 +81,102 @@ class Resident(db.Model):
             payment_status='Unpaid'
         ).all()
         return sum(fee.amount for fee in unpaid_fees)
+
+
+class ResidentCard(db.Model):
+    """Separate ID Card Model for a Resident."""
+
+    __tablename__ = 'resident_cards'
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    # One resident can have one card record.
+    resident_id = db.Column(
+        db.Integer,
+        db.ForeignKey('residents.id'),
+        nullable=False,
+        unique=True,
+        index=True
+    )
+
+    issue_date = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    expiry_date = db.Column(
+        db.DateTime,
+        nullable=False
+    )
+
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default='Active'
+    )
+
+    qr_data = db.Column(db.Text)
+
+    created_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow
+    )
+
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow
+    )
+
+    resident = db.relationship(
+        'Resident',
+        back_populates='id_card'
+    )
+
+    def __repr__(self):
+        return f'<ResidentCard {self.id} - Resident {self.resident_id}>'
+
+    @classmethod
+    def create_for_resident(cls, resident, validity_days=365):
+        """Create a card record for a resident."""
+        issue_date = datetime.utcnow()
+        expiry_date = issue_date + timedelta(days=validity_days)
+
+        qr_data = (
+            f"HOSTEL-ID-CARD|"
+            f"Card ID:{resident.card_id}|"
+            f"Resident ID:{resident.resident_id}|"
+            f"Name:{resident.name}"
+        )
+
+        return cls(
+            resident_id=resident.id,
+            issue_date=issue_date,
+            expiry_date=expiry_date,
+            status='Active',
+            qr_data=qr_data
+        )
+
+    def refresh_qr_data(self):
+        """Keep QR data synchronized with the current resident."""
+        if not self.resident:
+            return
+
+        self.qr_data = (
+            f"HOSTEL-ID-CARD|"
+            f"Card ID:{self.resident.card_id}|"
+            f"Resident ID:{self.resident.resident_id}|"
+            f"Name:{self.resident.name}"
+        )
+
+    def is_expired(self):
+        return datetime.utcnow() > self.expiry_date
+
+    def is_active(self):
+        return self.status == 'Active' and not self.is_expired()
 
 
 class HostelBlock(db.Model):
